@@ -186,6 +186,15 @@ TruckSim Widget **назавжди безкоштовний**. Усі основ
 
 ---
 
+## Непідтримувані DLC
+
+TruckSim Widget не підтримує:
+
+- **Euro Truck Simulator 2:** DLC **Coaches**.
+- **American Truck Simulator:** усі DLC серії **Road Trip**, зокрема **Road Trip: Ford**.
+
+---
+
 ## Як розпочати
 
 > [!NOTE]

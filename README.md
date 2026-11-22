@@ -186,6 +186,15 @@ Supporter status unlocks additional customization, convenience tools, and extend
 
 ---
 
+## Unsupported DLC
+
+TruckSim Widget does not support:
+
+- **Euro Truck Simulator 2:** The **Coaches** DLC.
+- **American Truck Simulator:** All **Road Trip** DLC packs, including **Road Trip: Ford**.
+
+---
+
 ## Getting Started
 
 > [!NOTE]
