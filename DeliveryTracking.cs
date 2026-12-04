@@ -236,6 +236,13 @@ namespace ETSOverlay
         public const double MinAllowanceKm = 0.05;
 
         /// <summary>
+        /// The odometer counts map distance, the speed is the physical speed of the truck. The game
+        /// world is scaled down (about 1:19 in ETS2, 1:20 in ATS outside cities), so the odometer
+        /// runs about 20 times faster than speed × time. The factor has a margin over that.
+        /// </summary>
+        public const double MapScale = 25;
+
+        /// <summary>
         /// Longest time since the odometer last changed that the allowance is computed for. The
         /// game updates the odometer less often than telemetry is read, so a step covers every
         /// reading since the last change; but a long standstill must not allow a big jump.
@@ -312,7 +319,7 @@ namespace ETSOverlay
             }
 
             double hours = Math.Max(Math.Min(sinceChangeMs, MaxAllowanceSpanMs), 1) / 3_600_000.0;
-            double allowed = (topSpeed + SpeedMarginKmh) * hours * 1.5 + MinAllowanceKm;
+            double allowed = (topSpeed + SpeedMarginKmh) * MapScale * hours * 1.5 + MinAllowanceKm;
             if (delta > allowed)
             {
                 LastDetail = $"step {delta * 1000:0} m in {sinceChangeMs} ms at up to {topSpeed:0} km/h (allowed {allowed * 1000:0} m)";
@@ -750,7 +757,7 @@ namespace ETSOverlay
         None,
         /// <summary>The odometer is below the driven stretches; waiting for it to be confirmed.</summary>
         RollbackPending,
-        /// <summary>An earlier save was loaded: the stretches after the loaded odometer were removed.</summary>
+        /// <summary>An earlier save was loaded: the distance so far is kept, new stretches start from the loaded odometer.</summary>
         RolledBack,
         /// <summary>Another truck: the distance so far is kept, but cannot be rolled back any more.</summary>
         Rebased
@@ -758,10 +765,10 @@ namespace ETSOverlay
 
     /// <summary>
     /// The distance of a delivery as stretches of the truck odometer. The odometer is part of the
-    /// game save, so after an earlier save is loaded it reads less than before, and every stretch
-    /// past that reading belongs to the discarded timeline: it is removed and the distance goes
-    /// back to what it was at the save. Distance whose odometer stretches are unknown (records of
-    /// older versions, another truck) is carried as a fixed amount.
+    /// game save, so after an earlier save is loaded it reads less than before. The distance
+    /// driven so far is kept (carried as a fixed amount) and counting goes on from the loaded
+    /// odometer. Distance whose odometer stretches are unknown (records of older versions,
+    /// another truck) is carried as a fixed amount too.
     /// </summary>
     internal sealed class OdometerLedger
     {
@@ -828,9 +835,8 @@ namespace ETSOverlay
         /// <summary>
         /// One odometer reading of the truck while this delivery is tracked.
         /// </summary>
-        public LedgerReading Observe(double odometerKm, string truckKey, out double removedKm)
+        public LedgerReading Observe(double odometerKm, string truckKey)
         {
-            removedKm = 0;
             if (odometerKm <= 0 || double.IsNaN(odometerKm)) { _belowReadings = 0; return LedgerReading.None; }
 
             if (!string.IsNullOrEmpty(truckKey) && !string.IsNullOrEmpty(TruckKey) && truckKey != TruckKey)
@@ -847,25 +853,10 @@ namespace ETSOverlay
 
             if (++_belowReadings < RollbackConfirmReadings) return LedgerReading.RollbackPending;
             _belowReadings = 0;
-            removedKm = TruncateAt(odometerKm);
+            // The distance driven so far stays; the next stretches start from the loaded odometer.
+            CarriedKm = TotalKm;
+            Spans.Clear();
             return LedgerReading.RolledBack;
-        }
-
-        /// <summary>True when the odometer is at or before the point where the cargo was taken.</summary>
-        public bool IsBeforePickup(double odometerKm) =>
-            CarriedKm <= 0 && Spans.Count == 0 && LoadOdometerKm > 0 && odometerKm <= LoadOdometerKm + RollbackThresholdKm;
-
-        /// <summary>Removes every driven stretch past the odometer reading; returns the removed km.</summary>
-        public double TruncateAt(double odometerKm)
-        {
-            double before = TotalKm;
-            for (int i = Spans.Count - 1; i >= 0; i--)
-            {
-                var span = Spans[i];
-                if (span.Start >= odometerKm) Spans.RemoveAt(i);
-                else if (span.End > odometerKm) span.End = odometerKm;
-            }
-            return Math.Max(0, before - TotalKm);
         }
 
         /// <summary>Keeps the distance as carried km and starts new stretches (another truck).</summary>

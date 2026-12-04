@@ -1395,12 +1395,13 @@ namespace ETSOverlay
                     ReviewCancelEvent(nowMs, data.SpecialEventsValues != null && data.SpecialEventsValues.OnJob, identity);
 
                     // A loaded earlier save: the odometer (part of the save) reads less than the
-                    // distance driven, so everything past it belongs to the discarded timeline.
+                    // distance driven. The distance and the trip stats are kept; counting goes on
+                    // from the loaded odometer.
                     if (!string.IsNullOrWhiteSpace(CurrentLastJobId) && !_awaitingTelemetryJob && !_forceProfileUnloaded)
                     {
                         EnsureLedgerForCurrentRecord();
-                        var ledgerReading = _kmLedger.Observe(odometerNow, TruckKeyOf(data), out double removedKm);
-                        if (ledgerReading == LedgerReading.RolledBack) ApplyRollback(odometerNow, removedKm);
+                        var ledgerReading = _kmLedger.Observe(odometerNow, TruckKeyOf(data));
+                        if (ledgerReading == LedgerReading.RolledBack) ApplyRollback(odometerNow);
                         else if (ledgerReading == LedgerReading.Rebased)
                         {
                             LogDeliveryDiag("odometer", "another truck: the distance so far is kept as it is");
@@ -3222,39 +3223,18 @@ namespace ETSOverlay
         /// An earlier save was loaded: the distance is what it was at the save. If the save is from
         /// before the cargo was taken, the delivery goes back to "to pickup".
         /// </summary>
-        private void ApplyRollback(double odometerKm, double removedKm)
+        /// <summary>
+        /// An earlier save was loaded during the delivery. The driven distance, the max speed and
+        /// the other trip stats are kept; the odometer counts on from the loaded value.
+        /// </summary>
+        private void ApplyRollback(double odometerKm)
         {
             _deliveryRolledBack = true;
             _odo.Break();
             _lastTickOdometer = -1;
             _routeTotal.NotifyDiscontinuity();
-            bool beforePickup = _kmLedger.IsBeforePickup(odometerKm);
             _jobDrivenKm = _kmLedger.TotalKm;
-            LogDeliveryDiag("rollback", $"earlier save loaded: odometer {odometerKm:0.00} km, {removedKm:0.00} km removed, delivery now {_jobDrivenKm:0.00} km" + (beforePickup ? "; the save is from before the cargo was taken" : ""));
-
-            if (beforePickup)
-            {
-                _kmLedger = new OdometerLedger();
-                _jobDrivenKm = 0;
-                _cargoWasLoaded = false;
-                _cargoLoadedTicks = 0;
-                _tripTrackingActive = false;
-                _tripMaxSpeedKmh = 0f;
-                _tripSpeedSumKmh = 0;
-                _tripSpeedSamples = 0;
-                _tripTotalFuelConsumed = 0f;
-                _tripTruckDamage = 0f;
-                _tripTrailerDamage = 0f;
-                _tripCargoDamage = 0f;
-                _tripFinesTotal = 0;
-                lock (_tripFines) { _tripFines.Clear(); }
-                maxSpeedKmh = 0;
-                isRace = false;
-                MaxSpeedValue.Text = "0";
-                _deliveryTimer.Reset();
-                SaveJobState(cargoReset: true);
-                return;
-            }
+            LogDeliveryDiag("rollback", $"earlier save loaded: odometer {odometerKm:0.00} km, distance kept: {_jobDrivenKm:0.00} km");
             SaveJobState();
         }
 
