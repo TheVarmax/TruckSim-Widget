@@ -701,6 +701,12 @@
                                                         <TextBox x:Name="SpeedWarningAtsBox" Style="{StaticResource PanelTextBoxStyle}" AutomationProperties.LabeledBy="{Binding ElementName=SpeedWarningAtsLabel}" TextChanged="SpeedWarningAtsBox_TextChanged"/>
                                                     </Border>
                                                 </Grid>
+                                                <Grid Style="{StaticResource PanelRowStyle}" Margin="0,10,0,4">
+                                                    <TextBlock x:Name="SpeedWarningAutoLabel" Text="Auto" Style="{StaticResource PanelLabelStyle}"/>
+                                                    <ToggleButton x:Name="SpeedWarningAutoToggle" HorizontalAlignment="Right" Style="{StaticResource ModernSwitchToggleStyle}"
+                                                                  AutomationProperties.LabeledBy="{Binding ElementName=SpeedWarningAutoLabel}" Click="SpeedAuto_Click"/>
+                                                </Grid>
+                                                <TextBlock x:Name="SpeedWarningAutoDescription" Foreground="{DynamicResource MutedTextBrush}" FontSize="12" TextWrapping="Wrap"/>
                                             </StackPanel>
                                         </Border>
                                     </Popup>
@@ -756,6 +762,12 @@
                                                     <TextBlock x:Name="SpeedLimiterKeyLabel" Text="Brake Key" Style="{StaticResource PanelLabelStyle}"/>
                                                     <Button x:Name="BtnSpeedLimiterKey" Grid.Column="1" Content="S" Width="76" Style="{StaticResource SmallButtonStyle}" Padding="4,0" AutomationProperties.LabeledBy="{Binding ElementName=SpeedLimiterKeyLabel}" Click="BtnSpeedLimiterKey_Click"/>
                                                 </Grid>
+                                                <Grid Style="{StaticResource PanelRowStyle}" Margin="0,10,0,4">
+                                                    <TextBlock x:Name="SpeedLimiterAutoLabel" Text="Auto" Style="{StaticResource PanelLabelStyle}"/>
+                                                    <ToggleButton x:Name="SpeedLimiterAutoToggle" HorizontalAlignment="Right" Style="{StaticResource ModernSwitchToggleStyle}"
+                                                                  AutomationProperties.LabeledBy="{Binding ElementName=SpeedLimiterAutoLabel}" Click="SpeedAuto_Click"/>
+                                                </Grid>
+                                                <TextBlock x:Name="SpeedLimiterAutoDescription" Foreground="{DynamicResource MutedTextBrush}" FontSize="12" TextWrapping="Wrap"/>
                                             </StackPanel>
                                         </Border>
                                     </Popup>

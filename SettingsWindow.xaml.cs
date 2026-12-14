@@ -180,7 +180,7 @@ namespace ETSOverlay
         private void BtnSpeedLimiterConfig_Click(object sender, RoutedEventArgs e)
         {
             var license = LicenseManager.Instance;
-            if (license.Status != "active")
+            if (!license.CanUseSpeedLimiter)
             {
                 BtnSpeedLimiterConfig.IsChecked = false;
                 if (SpeedLimiterPopup != null) SpeedLimiterPopup.IsOpen = false;
@@ -305,11 +305,23 @@ namespace ETSOverlay
             }
         }
 
+        private void SpeedAuto_Click(object sender, RoutedEventArgs e)
+        {
+            _mainWindow.SetSpeedAuto(SpeedWarningAutoToggle.IsChecked == true, SpeedLimiterAutoToggle.IsChecked == true);
+            SaveSettingsAndSync();
+        }
+
+        private void SyncSpeedAuto()
+        {
+            SpeedWarningAutoToggle.IsChecked = _mainWindow.SpeedWarningAuto;
+            SpeedLimiterAutoToggle.IsChecked = _mainWindow.SpeedLimiterAuto;
+        }
+
         private void SpeedLimiterToggle_Checked(object sender, RoutedEventArgs e)
         {
             if (_suppressEvents) return;
             var license = LicenseManager.Instance;
-            if (license.Status != "active")
+            if (!license.CanUseSpeedLimiter)
             {
                 SpeedLimiterToggle.IsChecked = false;
                 ShowToast(_isUk ? "Потрібна ліцензія Supporter" : "Requires Supporter license");
@@ -529,11 +541,13 @@ namespace ETSOverlay
                 }
             }
 
+            SyncSpeedAuto();
             if (SpeedLimiterPanel != null)
             {
                 SpeedLimiterPanel.Visibility = Visibility.Visible;
-                if (!isSupporter && SpeedLimiterService.Instance.IsEnabled)
+                if (!license.CanUseSpeedLimiter)
                 {
+                    SpeedLimiterPopup.IsOpen = false;
                     SpeedLimiterService.Instance.Disable();
                 }
                 
@@ -1046,6 +1060,14 @@ namespace ETSOverlay
                 ? "Один акцент або окремий колір для кожної плитки."
                 : "One accent or a color per tile.";
 
+            SpeedWarningAutoLabel.Text = SpeedLimiterAutoLabel.Text = isUk ? "Авто" : "Auto";
+            SpeedWarningAutoDescription.Text = isUk
+                ? "Автоматично вимикає попередження, коли немає активного замовлення із завантаженим вантажем."
+                : "Automatically turns off speed warnings when there’s no active job with cargo loaded.";
+            SpeedLimiterAutoDescription.Text = isUk
+                ? "Автоматично вимикає обмежувач, коли немає активного замовлення із завантаженим вантажем."
+                : "Automatically turns off the limiter when there’s no active job with cargo loaded.";
+
             if (SpeedLimiterTitle != null)
             {
                 SpeedLimiterTitle.Text = isUk ? "Обмежувач швидкості" : "Speed Limiter";
@@ -1359,7 +1381,7 @@ namespace ETSOverlay
             SetLanguage(currentState.UiLanguage);
             SetAutoHideEnabled(currentState.AutoHideEnabled);
             SetScale(currentState.UiScale);
-            // Ignore speed warnings to avoid complex logic if gametype differs
+            SyncSpeedAuto();
             SyncAppearanceValues();
             _suppressEvents = false;
             UpdateCloudTab();

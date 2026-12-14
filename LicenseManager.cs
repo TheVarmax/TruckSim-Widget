@@ -106,6 +106,13 @@ namespace ETSOverlay
             }
         }
 
+        internal bool CanUseSpeedLimiter => IncludesSpeedLimiter(CurrentPlan) && HasEntitlement("speed_limiter");
+
+        internal static bool IncludesSpeedLimiter(string? plan) =>
+            string.Equals(plan, "supporter", StringComparison.OrdinalIgnoreCase) ||
+            string.Equals(plan, "tester", StringComparison.OrdinalIgnoreCase) ||
+            string.Equals(plan, "developer", StringComparison.OrdinalIgnoreCase);
+
         public bool HasFeature(string feature)
         {
             return _features.ContainsKey(feature);

@@ -193,6 +193,18 @@ namespace ETSOverlay
         private bool _awaitingTbUpload = false;
         public int SpeedWarningEts { get => _speedWarningEts; set { _speedWarningEts = Math.Max(0, value); ApplySpeedWarningColor(); } }
         private int _speedWarningEts = 0;
+        private SpeedAssistContext _speedContext;
+        private volatile IReadOnlySet<string> _passengerVehicles = new HashSet<string>();
+        public bool SpeedWarningAuto { get; private set; } = true;
+        public bool SpeedLimiterAuto { get; private set; } = true;
+
+        public void SetSpeedAuto(bool warning, bool limiter)
+        {
+            SpeedWarningAuto = warning;
+            SpeedLimiterAuto = limiter;
+            ApplySpeedWarningColor();
+            if (!_speedContext.Allows(limiter)) SpeedLimiterService.Instance.ReleaseBrake();
+        }
         
         public int SpeedWarningAts { get => _speedWarningAts; set { _speedWarningAts = Math.Max(0, value); ApplySpeedWarningColor(); } }
         private int _speedWarningAts = 0;
@@ -465,6 +477,8 @@ namespace ETSOverlay
             [CloudSyncIgnore] public string CloudSyncStatus { get; set; } = "";
             [CloudSyncIgnore] public string CloudSyncUploadedHash { get; set; } = "";
             [CloudSyncIgnore] public string LastCityExtraction { get; set; } = "Unknown";
+            public bool SpeedWarningAuto { get; set; } = true;
+            public bool SpeedLimiterAuto { get; set; } = true;
             public bool SpeedLimiterEnabled { get; set; } = false;
             public int SpeedLimiterThresholdKmh { get; set; } = 99;
             public int SpeedLimiterThresholdMph { get; set; } = 79;
@@ -523,6 +537,7 @@ namespace ETSOverlay
         {
             InitializeComponent();
             WindowGuard.Attach(this, MainBorder);
+            _ = Task.Run(() => _passengerVehicles = PassengerVehicleCatalog.Load());
             SpeedLimiterService.Instance.BrakeStateChanged += (isBraking) => 
             {
                 Dispatcher.InvokeAsync(() => 
@@ -1331,14 +1346,11 @@ namespace ETSOverlay
                     float rawSpeed = data.TruckValues.CurrentValues.DashboardValues.Speed.Value;
                     int currentSpeed = isPaused ? 0 : (int)Math.Round(Math.Abs(rawSpeed) * (UseMiles ? 2.236936f : 3.6f));
                     SpeedValue.Text = currentSpeed.ToString();
-                    ApplySpeedWarningColor(currentSpeed);
 
                     if (MaxSpeedValue.Text != maxSpeedKmh.ToString())
                     {
                         MaxSpeedValue.Text = maxSpeedKmh.ToString();
                     }
-
-                    SpeedLimiterService.Instance.OnSpeedUpdate(rawSpeed, UseMiles);
 
                     float distanceFactor = UseMiles ? KmToMiles : 1f;
                     float plannedDistKm = data.JobValues?.PlannedDistanceKm ?? 0;
@@ -1479,7 +1491,10 @@ namespace ETSOverlay
                     {
                         _lastNavDistWithTrailer = data.NavigationValues.NavigationDistance;
                     }
-                    bool rawIsCargoLoaded = data.JobValues != null && data.JobValues.CargoLoaded && isTrailerAttached;
+                    var vehicle = data.TruckValues.ConstantsValues;
+                    var cargo = data.JobValues?.CargoValues;
+                    bool excluded = SpeedAssistContext.IsExcluded(vehicle?.Id, vehicle?.Name, cargo?.Id, cargo?.Name, _passengerVehicles);
+                    bool rawIsCargoLoaded = !excluded && data.JobValues?.CargoLoaded == true && isTrailerAttached;
 
                     // Дебаунс: ждём 3 тика подряд, чтобы убедиться, что это не фантомный всплеск при загрузке
                     if (rawIsCargoLoaded) _cargoLoadedTicks++;
@@ -1489,7 +1504,7 @@ namespace ETSOverlay
 
                     bool isOnJobInTelemetry = data.SpecialEventsValues != null && data.SpecialEventsValues.OnJob;
                     bool isJobDeliveredInTelemetry = data.SpecialEventsValues != null && (data.SpecialEventsValues.JobDelivered || data.SpecialEventsValues.JobFinished);
-                    bool hasJobInfo = _hasEnteredCabin && plannedDist > 0.5f && !string.IsNullOrWhiteSpace(data.JobValues?.CityDestination);
+                    bool hasJobInfo = !excluded && _hasEnteredCabin && plannedDist > 0.5f && !string.IsNullOrWhiteSpace(data.JobValues?.CityDestination);
 
                     // 1. ПРОВЕРКА ИСТОЧНИКА ПРАВДЫ (TELEMETRY SDK):
                     // Если телеметрия игры явно говорит OnJob == false (и мы не ожидаем данные доставки прямо сейчас),
@@ -1635,6 +1650,15 @@ namespace ETSOverlay
 
                     _telHasJobInfo = hasJobInfo;
                     _telHasActiveJob = hasJobInfo && isCargoLoaded;
+
+                    _speedContext = new SpeedAssistContext(
+                        !isPaused && !excluded && !_forceProfileUnloaded && !_isGhostData,
+                        _telHasActiveJob && isOnJobInTelemetry && !isJobDeliveredInTelemetry && special?.JobCancelled != true);
+                    ApplySpeedWarningColor(currentSpeed);
+                    if (_speedContext.Allows(SpeedLimiterAuto))
+                        SpeedLimiterService.Instance.OnSpeedUpdate(rawSpeed, UseMiles);
+                    else
+                        SpeedLimiterService.Instance.ReleaseBrake();
 
                     if (_awaitingTelemetryJob && hasJobInfo)
                     {
@@ -3631,6 +3655,8 @@ namespace ETSOverlay
                 LastCloudSyncAttempt = LastCloudSyncAttempt,
                 CloudSyncStatus = CloudSyncStatus,
                 CloudSyncUploadedHash = _cloudSyncUploadedHash,
+                SpeedWarningAuto = SpeedWarningAuto,
+                SpeedLimiterAuto = SpeedLimiterAuto,
                 SpeedLimiterEnabled = SpeedLimiterService.Instance.IsEnabled,
                 SpeedLimiterThresholdKmh = SpeedLimiterService.Instance.SpeedThresholdKmh,
                 SpeedLimiterThresholdMph = SpeedLimiterService.Instance.SpeedThresholdMph,
@@ -3728,6 +3754,7 @@ namespace ETSOverlay
 
             _speedWarningEts = state.SpeedWarningEts;
             _speedWarningAts = state.SpeedWarningAts;
+            SetSpeedAuto(state.SpeedWarningAuto, state.SpeedLimiterAuto);
 
             // A state saved before these settings existed keeps version 0; the defaults are then
             // applied once in ApplyStartupRegistrationOnLaunch. A saved choice is taken as is.
@@ -3870,7 +3897,9 @@ namespace ETSOverlay
             // them over the saved delivery before telemetry restores the active job.
             _awaitingTelemetryJob = true;
             ResetDeliverySessionTracking();
-            SpeedValue.Text = "0"; 
+            SpeedValue.Text = "0";
+            _speedContext = default;
+            ApplySpeedWarningColor(0);
             maxSpeedKmh = 0; 
             MaxSpeedValue.Text = "0"; 
             isRace = false; 
@@ -6535,7 +6564,7 @@ namespace ETSOverlay
             }
 
             int threshold = Math.Max(0, CurrentSpeedWarning);
-            if (threshold > 0 && currentSpeed >= threshold)
+            if (_speedContext.Allows(SpeedWarningAuto) && threshold > 0 && currentSpeed >= threshold)
             {
                 SpeedValue.Foreground = System.Windows.Media.Brushes.Red;
                 if (!_speedWarningSoundTimer.IsEnabled)
@@ -6550,6 +6579,7 @@ namespace ETSOverlay
                 if (_speedWarningSoundTimer.IsEnabled)
                 {
                     _speedWarningSoundTimer.Stop();
+                    _speedWarningPlayer?.Stop();
                 }
             }
         }

@@ -84,7 +84,7 @@ namespace ETSOverlay
 
         public void OnSpeedUpdate(float rawSpeedMs, bool useMiles)
         {
-            if (!IsEnabled)
+            if (!IsEnabled || !LicenseManager.Instance.CanUseSpeedLimiter)
             {
                 if (IsBraking) ReleaseBrake();
                 return;
