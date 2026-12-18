@@ -1,0 +1,6 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="169" height="50" viewBox="0 0 169 50" role="img">
+  <title>Стати патроном</title>
+  <rect x="0.5" y="3.5" width="168" height="43" rx="8" fill="#2563eb" stroke="#67a1ff"/>
+  <g transform="translate(14 15) scale(.83)" fill="none" stroke="#fff" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M12 20.5l-7.1-6.7a4.2 4.2 0 0 1 5.9-6l1.2 1.1 1.2-1.1a4.2 4.2 0 0 1 5.9 6z"/></g>
+  <text x="41" y="30" font-family="Arial, sans-serif" font-size="14" font-weight="700" fill="#fff">Стати патроном</text>
+</svg>

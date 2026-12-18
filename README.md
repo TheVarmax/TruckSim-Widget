@@ -11,8 +11,8 @@
 </p>
 <p align="center"><a href="https://trucksim.uk/">Website</a> · <a href="README.ua-UA.md">Українська</a></p>
 
-<p align="center"><a href="https://trucksim.uk/demo"><img src="assets/widget-preview.jpg" width="610" alt="Full layout preview showing recording status, route, distance, and speed"></a></p>
-<p align="center"><sub>Full layout preview with example trip data.</sub></p>
+<p align="center"><a href="https://trucksim.uk/demo"><img src="assets/widget-preview.svg" width="610" alt="Full layout illustration showing recording status, route, distance, and speed"></a></p>
+<p align="center"><sub>Full layout illustration with example trip data.</sub></p>
 
 ## What it does
 
@@ -32,10 +32,12 @@ Know at a glance whether TrucksBook is online and your delivery is being tracked
 
 Keep cargo status, route, distance, and current delivery progress visible in one compact overlay. Active delivery progress is preserved across widget or game restarts when possible.
 
-> **What do "REAL" and "RACE" mean?**  
-> The widget displays the current delivery category according to **TrucksBook's official rules** based on your maximum speed:
-> - **REAL**: Maximum speed has not exceeded 100 km/h (ETS2) or 80 mph (ATS). Standard realism category.
-> - **RACE**: Maximum speed reached between 100–180 km/h (ETS2) or 80–112 mph (ATS).
+#### What do REAL and RACE mean?
+
+TrucksBook uses your highest speed on the delivery to set its category.
+
+- **REAL:** Up to 100 km/h (ETS2) or 80 mph (ATS).
+- **RACE:** Over 100 and up to 180 km/h (ETS2), or over 80 and up to 112 mph (ATS).
 
 ### 🚛 Live telemetry
 
@@ -106,7 +108,7 @@ TruckSim Widget is **free forever**. All core features required to monitor Truck
 
 Supporter status unlocks additional customization, convenience tools, and extended statistics while directly funding further development.
 
-[Become a Supporter](https://trucksim.uk/donate)
+<p><a href="https://trucksim.uk/donate"><img src="assets/supporter-en.svg" alt="Become a Supporter"></a></p>
 
 | Feature | Free | Supporter |
 | --- | :---: | :---: |
@@ -225,15 +227,8 @@ TruckSim Widget is an independent project. It is not affiliated with, endorsed b
 TruckSim Widget is free to use. If it helps you keep your deliveries tracked and you would like to support development, you can do so here:
 
 <p align="center">
-  <a href="https://buymeacoffee.com/thevarmax">
-    Buy Me a Coffee
-  </a>
-</p>
-
-<p align="center">
-  <a href="https://send.monobank.ua/8Q2FKkJr3B">
-    Monobank
-  </a>
+  <a href="https://buymeacoffee.com/thevarmax"><img src="assets/support-coffee.svg" alt="Buy Me a Coffee"></a>
+  <a href="https://send.monobank.ua/8Q2FKkJr3B"><img src="assets/support-monobank.svg" alt="Monobank"></a>
 </p>
 
 ---
