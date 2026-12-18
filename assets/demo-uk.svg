@@ -1,1 +1,6 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="148" height="34" viewBox="0 0 148 34"><rect width="148" height="34" rx="6" fill="#263449"/><text x="74.0" y="22" text-anchor="middle" font-family="Arial, sans-serif" font-size="13" font-weight="700" fill="#fff">Спробувати демо</text></svg>
+<svg xmlns="http://www.w3.org/2000/svg" width="132" height="52" viewBox="0 0 132 52" role="img">
+  <title>Демо</title>
+  <rect x="7.5" y="3.5" width="117" height="45" rx="10" fill="#151b25" stroke="#39495d"/>
+  <g transform="translate(36.5 17.5) scale(.708333)" fill="none" color="#dbe4f0" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="m9 6 9 6-9 6V6ZM4 4v16"/></g>
+  <text x="60.5" y="30.5" font-family="Segoe UI, Arial, sans-serif" font-size="13.5" font-weight="700" fill="#dbe4f0">Демо</text>
+</svg>

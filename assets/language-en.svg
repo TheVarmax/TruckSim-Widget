@@ -1,0 +1,6 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="132" height="52" viewBox="0 0 132 52" role="img">
+  <title>English</title>
+  <rect x="7.5" y="3.5" width="117" height="45" rx="9" fill="#111f34" stroke="#2a456b"/>
+  <g transform="translate(32 17.5) scale(.708333)" fill="none" color="#c6dcff" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3 5h12m-6-2v2m4 0c-.8 5-4.2 8.5-9 10m2-7c1.2 2.6 3.1 4.5 6.1 6M13 21l4-10 4 10m-6.8-3h5.6"/></g>
+  <text x="56" y="30.5" font-family="Segoe UI, Arial, sans-serif" font-size="12.5" font-weight="700" fill="#c6dcff">English</text>
+</svg>

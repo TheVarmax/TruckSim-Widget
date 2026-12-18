@@ -6,10 +6,9 @@
 <p align="center">Оверлей телеметрії для Euro Truck Simulator 2 та American Truck Simulator на Windows.</p>
 
 <p align="center">
-  <a href="https://github.com/TheVarmax/TruckSim-Widget/releases/latest"><img alt="Завантажити для Windows" src="assets/download-uk.svg"></a>
-  <a href="https://trucksim.uk/demo"><img alt="Спробувати демо в браузері" src="assets/demo-uk.svg"></a>
+  <a href="https://github.com/TheVarmax/TruckSim-Widget/releases/latest"><img alt="Завантажити для Windows" src="assets/download-uk.svg"></a><a href="https://trucksim.uk/demo"><img alt="Спробувати демо в браузері" src="assets/demo-uk.svg"></a><br>
+  <a href="https://trucksim.uk/"><img alt="Сайт" src="assets/website-uk.svg"></a><a href="README.md"><img alt="English" src="assets/language-en.svg"></a>
 </p>
-<p align="center"><a href="https://trucksim.uk/">Сайт</a> · <a href="README.md">English</a></p>
 
 <p align="center"><a href="https://trucksim.uk/demo"><img src="assets/widget-preview.svg" width="610" alt="Ілюстрація повного режиму: статус запису, маршрут, відстань і швидкість"></a></p>
 <p align="center"><sub>Ілюстрація повного режиму з прикладом даних рейсу.</sub></p>

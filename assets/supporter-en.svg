@@ -1,6 +1,6 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="192" height="50" viewBox="0 0 192 50" role="img">
+<svg xmlns="http://www.w3.org/2000/svg" width="190" height="54" viewBox="0 0 190 54" role="img">
   <title>Become a Supporter</title>
-  <rect x="0.5" y="3.5" width="191" height="43" rx="8" fill="#2563eb" stroke="#67a1ff"/>
-  <g transform="translate(14 15) scale(.83)" fill="none" stroke="#fff" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M12 20.5l-7.1-6.7a4.2 4.2 0 0 1 5.9-6l1.2 1.1 1.2-1.1a4.2 4.2 0 0 1 5.9 6z"/></g>
-  <text x="41" y="30" font-family="Arial, sans-serif" font-size="14" font-weight="700" fill="#fff">Become a Supporter</text>
+  <rect x="7.5" y="3" width="175" height="48" rx="10" fill="#e8b95b" stroke="none"/>
+  <g transform="translate(19 18.5) scale(.708333)" fill="none" color="#201400" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 2.5l2.77 5.61 6.19.9-4.48 4.37 1.06 6.17L12 16.65l-5.54 2.9 1.06-6.17-4.48-4.37 6.19-.9L12 2.5z"/></g>
+  <text x="43" y="31.5" font-family="Segoe UI, Arial, sans-serif" font-size="13.5" font-weight="700" fill="#201400">Become a Supporter</text>
 </svg>

@@ -6,10 +6,9 @@
 <p align="center">A Windows telemetry overlay for Euro Truck Simulator 2 and American Truck Simulator.</p>
 
 <p align="center">
-  <a href="https://github.com/TheVarmax/TruckSim-Widget/releases/latest"><img alt="Download for Windows" src="assets/download-en.svg"></a>
-  <a href="https://trucksim.uk/demo"><img alt="Try the browser demo" src="assets/demo-en.svg"></a>
+  <a href="https://github.com/TheVarmax/TruckSim-Widget/releases/latest"><img alt="Download for Windows" src="assets/download-en.svg"></a><a href="https://trucksim.uk/demo"><img alt="Try the browser demo" src="assets/demo-en.svg"></a><br>
+  <a href="https://trucksim.uk/"><img alt="Website" src="assets/website-en.svg"></a><a href="README.ua-UA.md"><img alt="Українська" src="assets/language-uk.svg"></a>
 </p>
-<p align="center"><a href="https://trucksim.uk/">Website</a> · <a href="README.ua-UA.md">Українська</a></p>
 
 <p align="center"><a href="https://trucksim.uk/demo"><img src="assets/widget-preview.svg" width="610" alt="Full layout illustration showing recording status, route, distance, and speed"></a></p>
 <p align="center"><sub>Full layout illustration with example trip data.</sub></p>
