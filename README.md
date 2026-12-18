@@ -1,65 +1,26 @@
-<p align="center">
-  <img src="assets/icon.png" width="100" alt="TruckSim Widget icon" />
-</p>
-
-<p align="center">
-  <sub>
-    🌐 Change language →
-    <a href="README.ua-UA.md">🇺🇦 UA</a>
-  </sub>
-</p>
+<p align="center"><img src="assets/icon.png" width="72" alt="TruckSim Widget logo"></p>
 
 <h1 align="center">TruckSim Widget</h1>
 
-<p align="center">
-  <strong>Never wonder if TrucksBook is still recording your delivery.</strong>
-</p>
+<p align="center"><strong>Know if TrucksBook is still recording before you finish the delivery.</strong></p>
+<p align="center">A Windows telemetry overlay for Euro Truck Simulator 2 and American Truck Simulator.</p>
 
 <p align="center">
-  TruckSim Widget is a lightweight telemetry overlay for Euro Truck Simulator 2 and American Truck Simulator. It monitors TrucksBook and game telemetry in real time, provides configurable alerts, a built-in trip logbook, customizable interface options, Supporter features, and optional cloud synchronization.
+  <a href="https://github.com/TheVarmax/TruckSim-Widget/releases/latest"><img alt="Download for Windows" src="assets/download-en.svg"></a>
+  <a href="https://trucksim.uk/demo"><img alt="Try the browser demo" src="assets/demo-en.svg"></a>
 </p>
+<p align="center"><a href="https://trucksim.uk/">Website</a> · <a href="README.ua-UA.md">Українська</a></p>
 
-<p align="center">
-  <strong>Free core features • Lightweight • ETS2 & ATS</strong>
-</p>
+<p align="center"><a href="https://trucksim.uk/demo"><img src="assets/widget-preview.jpg" width="610" alt="Full layout preview showing recording status, route, distance, and speed"></a></p>
+<p align="center"><sub>Full layout preview with example trip data.</sub></p>
 
-<p align="center">
-  <a href="https://trucksim.uk"><img src="https://img.shields.io/badge/Website-trucksim.uk-2ea44f?style=flat-square"></a>
-  <a href="https://t.me/thevarmax"><img src="https://img.shields.io/badge/Telegram-@thevarmax-26A5E4?style=flat-square&logo=telegram&logoColor=white"></a>
-  <a href="https://github.com/TheVarmax/TruckSim-Widget/releases"><img src="https://img.shields.io/badge/Download-Latest_Release-5865F2?style=flat-square&logo=github&logoColor=white"></a>
-  <a href="https://send.monobank.ua/8Q2FKkJr3B"><img src="https://img.shields.io/badge/Donate-Monobank-ff5f5f?style=flat-square"></a>
-  <a href="https://buymeacoffee.com/thevarmax"><img src="https://img.shields.io/badge/Buy_Me_A_Coffee-Support-FFDD00?style=flat-square&logo=buymeacoffee&logoColor=000000"></a>
-</p>
+## What it does
 
-<p align="center">
-  <a href="https://github.com/TheVarmax/TruckSim-Widget/releases/latest"><img src="https://img.shields.io/github/v/release/TheVarmax/TruckSim-Widget?display_name=release" /></a>
-  <a href="https://github.com/TheVarmax/TruckSim-Widget/releases"><img src="https://img.shields.io/github/downloads/TheVarmax/TruckSim-Widget/total?style=flat-square&color=blue" /></a>
-  <a href="https://github.com/TheVarmax/TruckSim-Widget/blob/master/LICENSE"><img src="https://img.shields.io/github/license/TheVarmax/TruckSim-Widget?style=flat-square" /></a>
-</p>
+- **Catch recording issues mid-trip.** See TrucksBook status and get alerts when recording, telemetry, sync, or uploads need attention. TrucksBook still handles the actual recording.
+- **See the essentials without switching windows.** Check your cargo, route, distance and speed. Use Full or Minimal mode, or let the widget hide when everything is fine.
+- **Keep a trip history.** Review your last five trips for free. Supporter adds unlimited history, deeper stats, CSV/JSON export, HUD Mode, themes, Cloud Sync, and Smart Braking Assistant.
 
----
-
-## Why TruckSim Widget?
-
-TrucksBook is excellent at logging deliveries, but problems are not always obvious while you are driving. A disconnected telemetry plugin, a recording issue, or a synchronization problem can remain unnoticed until the trip is already over.
-
-TruckSim Widget is a lightweight companion overlay for TrucksBook. It keeps an eye on the important parts in the background, so you can see when your delivery is being tracked correctly and notice problems before they cost you a trip.
-
-It is not here to replace the in-game GPS or become another giant dashboard. When everything works, it stays out of your way. When something needs attention, it makes that clear.
-
----
-
-## At a glance
-
-| What it keeps an eye on | Why it matters |
-| --- | --- |
-| **TrucksBook status** | Know whether the client is online and your delivery is being tracked. |
-| **Telemetry status** | Catch a missing or disconnected telemetry plugin early. |
-| **Delivery state** | See whether a job is active, paused, delivered, or needs attention. |
-| **Route and distance** | Keep essential trip information visible without extra windows. |
-| **Warnings and errors** | Notice recording, sync, upload, or client issues before they ruin a delivery. |
-
----
+[See all features](#features) · [Compare Free and Supporter](#free-vs-supporter) · [Installation](#getting-started)
 
 ## Features
 
@@ -94,7 +55,9 @@ Choose between **Full** and **Minimal** layouts, adjust opacity and scale, and p
 
 ### ⚠️ Speed warnings
 
-Set a custom speed warning threshold and receive clear visual indications and optional looping audio alerts when you reach it.
+Set a custom speed warning threshold and receive clear visual indications and optional looping audio alerts when you reach it. With **Auto** on, the warning only runs on an active job with loaded freight.
+
+**Speed limiter (Supporter):** The limiter has its own Auto switch and follows the same loaded-freight rule when Auto is on.
 
 ### 📖 Trip Logbook
 
@@ -131,9 +94,6 @@ Helps maintain your TrucksBook **Real** category by gently braking when approach
 
 TruckSim Widget automatically checks for new releases on startup. When an update is available, confirming it installs the new version automatically, safely preserves your settings and Trip Logbook, and restarts the widget.
 
-> [!NOTE]
-> **Legacy versions:** Versions older than 1.5.9 may not detect current updates correctly. Download the latest installer manually from [GitHub Releases](https://github.com/TheVarmax/TruckSim-Widget/releases/latest).
-
 ### 🌍 English and Ukrainian
 
 The interface supports English and Ukrainian, including optional translation of in-game city names.
@@ -146,7 +106,7 @@ TruckSim Widget is **free forever**. All core features required to monitor Truck
 
 Supporter status unlocks additional customization, convenience tools, and extended statistics while directly funding further development.
 
-[![Become a Supporter](https://img.shields.io/badge/Become_a_Supporter-trucksim.uk%2Fdonate-FFDD00?style=for-the-badge&logo=buymeacoffee&logoColor=000000)](https://trucksim.uk/donate)
+[Become a Supporter](https://trucksim.uk/donate)
 
 | Feature | Free | Supporter |
 | --- | :---: | :---: |
@@ -155,6 +115,7 @@ Supporter status unlocks additional customization, convenience tools, and extend
 | Active delivery recovery | ✅ | ✅ |
 | Auto-hide | ✅ | ✅ |
 | Speed warnings | ✅ | ✅ |
+| Speed limiter | ❌ | ✅ |
 | Automatic updates | ✅ | ✅ |
 | English & Ukrainian | ✅ | ✅ |
 | Trip Logbook | Last 5 trips | Unlimited |
@@ -166,7 +127,8 @@ Supporter status unlocks additional customization, convenience tools, and extend
 | Cloud Sync | ❌ | ✅ |
 | Smart Braking Assistant | ❌ | ✅ |
 
-### Trip Logbook information
+<details>
+<summary>What the Trip Logbook records</summary>
 
 | Available trip data | Free | Supporter |
 | --- | :---: | :---: |
@@ -183,6 +145,8 @@ Supporter status unlocks additional customization, convenience tools, and extend
 | Truck (Brand & Model) | ❌ | ✅ |
 | Fines (Total & Breakdown) | ❌ | ✅ |
 | Export to CSV & JSON | ❌ | ✅ |
+
+</details>
 
 ---
 
@@ -243,9 +207,8 @@ If something behaves unexpectedly, use the project website or the Telegram link 
 
 ## Notes
 
-> [!IMPORTANT]
-> **Minimum Version Requirement: 1.6.1**  
-> Online services (license validation, Supporter features, and Cloud Sync) require TruckSim Widget version **1.6.1 or newer**. Older versions cannot validate licenses or sync data. If you are using version 1.6.0 or older, update using the latest installer to continue using online services.
+> [!TIP]
+> If license validation or Cloud Sync stops working on an older build, install the [latest stable release](https://github.com/TheVarmax/TruckSim-Widget/releases/latest).
 
 ### Custom truck and trailer mods
 
@@ -257,33 +220,19 @@ TruckSim Widget is an independent project. It is not affiliated with, endorsed b
 
 ---
 
-## Philosophy
-
-> Show only what matters. Nothing more.
-
-TruckSim Widget was never designed to become another dashboard.
-
-Its purpose is simple: give you confidence that TrucksBook is doing its job.
-
-If everything works, the widget stays quiet. If something breaks, you will know immediately.
-
-Nothing more. Nothing less.
-
----
-
 ## Support
 
 TruckSim Widget is free to use. If it helps you keep your deliveries tracked and you would like to support development, you can do so here:
 
 <p align="center">
   <a href="https://buymeacoffee.com/thevarmax">
-    <img src="https://img.shields.io/badge/Buy_Me_A_Coffee-Support-FFDD00?style=for-the-badge&logo=buymeacoffee&logoColor=white">
+    Buy Me a Coffee
   </a>
 </p>
 
 <p align="center">
   <a href="https://send.monobank.ua/8Q2FKkJr3B">
-    <img src="https://img.shields.io/badge/Monobank-Donate-ff5f5f?style=for-the-badge">
+    Monobank
   </a>
 </p>
 

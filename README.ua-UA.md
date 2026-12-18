@@ -1,65 +1,26 @@
-<p align="center">
-  <img src="assets/icon.png" width="100" alt="Іконка TruckSim Widget" />
-</p>
-
-<p align="center">
-  <sub>
-    🌐 Змінити мову →
-    <a href="README.md">🇺🇸 EN</a>
-  </sub>
-</p>
+<p align="center"><img src="assets/icon.png" width="72" alt="Логотип TruckSim Widget"></p>
 
 <h1 align="center">TruckSim Widget</h1>
 
-<p align="center">
-  <strong>Більше ніяких сумнівів, чи TrucksBook усе ще записує вашу доставку.</strong>
-</p>
+<p align="center"><strong>Перевіряйте, чи TrucksBook записує рейс, ще до завершення доставки.</strong></p>
+<p align="center">Оверлей телеметрії для Euro Truck Simulator 2 та American Truck Simulator на Windows.</p>
 
 <p align="center">
-  TruckSim Widget — це легкий телеметричний оверлей для Euro Truck Simulator 2 та American Truck Simulator. Він відстежує телеметрію TrucksBook та гри в реальному часі, надає настроювані сповіщення, вбудований журнал поїздок, можливості кастомізації інтерфейсу, функції для Спонсорів (Supporter) та опціональну хмарну синхронізацію.
+  <a href="https://github.com/TheVarmax/TruckSim-Widget/releases/latest"><img alt="Завантажити для Windows" src="assets/download-uk.svg"></a>
+  <a href="https://trucksim.uk/demo"><img alt="Спробувати демо в браузері" src="assets/demo-uk.svg"></a>
 </p>
+<p align="center"><a href="https://trucksim.uk/">Сайт</a> · <a href="README.md">English</a></p>
 
-<p align="center">
-  <strong>Безкоштовні основні функції • Легкий • ETS2 та ATS</strong>
-</p>
+<p align="center"><a href="https://trucksim.uk/demo"><img src="assets/widget-preview.jpg" width="610" alt="Повний режим: статус запису, маршрут, відстань і швидкість"></a></p>
+<p align="center"><sub>Перегляд повного режиму на прикладі рейсу.</sub></p>
 
-<p align="center">
-  <a href="https://trucksim.uk"><img src="https://img.shields.io/badge/Website-trucksim.uk-2ea44f?style=flat-square"></a>
-  <a href="https://t.me/thevarmax"><img src="https://img.shields.io/badge/Telegram-@thevarmax-26A5E4?style=flat-square&logo=telegram&logoColor=white"></a>
-  <a href="https://github.com/TheVarmax/TruckSim-Widget/releases"><img src="https://img.shields.io/badge/Download-Latest_Release-5865F2?style=flat-square&logo=github&logoColor=white"></a>
-  <a href="https://send.monobank.ua/8Q2FKkJr3B"><img src="https://img.shields.io/badge/Donate-Monobank-ff5f5f?style=flat-square"></a>
-  <a href="https://buymeacoffee.com/thevarmax"><img src="https://img.shields.io/badge/Buy_Me_A_Coffee-Support-FFDD00?style=flat-square&logo=buymeacoffee&logoColor=000000"></a>
-</p>
+## Що вміє віджет
 
-<p align="center">
-  <a href="https://github.com/TheVarmax/TruckSim-Widget/releases/latest"><img src="https://img.shields.io/github/v/release/TheVarmax/TruckSim-Widget?display_name=release" /></a>
-  <a href="https://github.com/TheVarmax/TruckSim-Widget/releases"><img src="https://img.shields.io/github/downloads/TheVarmax/TruckSim-Widget/total?style=flat-square&color=blue" /></a>
-  <a href="https://github.com/TheVarmax/TruckSim-Widget/blob/master/LICENSE"><img src="https://img.shields.io/github/license/TheVarmax/TruckSim-Widget?style=flat-square" /></a>
-</p>
+- **Помічайте проблеми із записом під час рейсу.** Віджет показує стан TrucksBook і попереджає про проблеми із записом, телеметрією, синхронізацією чи вивантаженням. Сам рейс, як і раніше, записує TrucksBook.
+- **Дивіться головне без перемикання вікон.** Вантаж, маршрут, відстань і швидкість завжди під рукою. Обирайте повний або мінімальний режим чи увімкніть автоприховування.
+- **Зберігайте історію поїздок.** Останні п’ять рейсів доступні безкоштовно. Supporter додає необмежену історію, розширену статистику, експорт CSV/JSON, HUD, теми, Cloud Sync і Smart Braking Assistant.
 
----
-
-## Чому саме TruckSim Widget?
-
-TrucksBook чудово справляється з реєстрацією доставок, але проблеми не завжди очевидні під час водіння. Відключений плагін телеметрії, проблема із записом або помилка синхронізації можуть залишатися непоміченими аж до самого завершення поїздки.
-
-TruckSim Widget — це легкий оверлей-компаньйон для TrucksBook. Він непомітно стежить за всіма важливими процесами у фоновому режимі, щоб ви могли бачити, коли ваша доставка відстежується правильно, і помічали проблеми до того, як вони зіпсують вам рейс.
-
-Він тут не для того, щоб замінити внутрішньоігровий GPS або стати ще однією величезною панеллю приладів. Коли все працює, він вам не заважає. Коли щось потребує уваги — він чітко дає про це знати.
-
----
-
-## Короткий огляд
-
-| За чим стежить | Чому це важливо |
-| --- | --- |
-| **Статус TrucksBook** | Знати, чи клієнт онлайн і чи відстежується ваша доставка. |
-| **Статус телеметрії** | Вчасно помітити відсутній або відключений плагін телеметрії. |
-| **Стан доставки** | Бачити, чи активне замовлення, на паузі, доставлене, чи потребує уваги. |
-| **Маршрут і відстань** | Тримати ключову інформацію про поїздку перед очима без зайвих вікон. |
-| **Попередження та помилки** | Помічати проблеми із записом, синхронізацією, завантаженням або клієнтом до того, як вони зіпсують рейс. |
-
----
+[Усі функції](#функції) · [Встановлення](#як-розпочати)
 
 ## Функції
 
@@ -94,7 +55,9 @@ TruckSim Widget — це легкий оверлей-компаньйон для
 
 ### ⚠️ Попередження про швидкість
 
-Встановіть поріг попередження про швидкість і отримуйте чітку візуальну індикацію та кастомний звуковий сигнал при його досягненні.
+Встановіть поріг попередження про швидкість і отримуйте чітку візуальну індикацію та кастомний звуковий сигнал при його досягненні. У режимі **Авто** попередження діє лише під час активного рейсу із завантаженим вантажем.
+
+**Обмежувач швидкості (Supporter):** Має окремий перемикач «Авто». У цьому режимі також діє лише під час активного рейсу із завантаженим вантажем.
 
 ### 📖 Журнал поїздок
 
@@ -131,9 +94,6 @@ TruckSim Widget — це легкий оверлей-компаньйон для
 
 TruckSim Widget автоматично перевіряє наявність нових версій під час запуску. Після підтвердження оновлення нова версія встановлюється автоматично, надійно зберігаючи ваші налаштування та журнал поїздок, після чого віджет перезапускається.
 
-> [!NOTE]
-> **Застарілі версії:** Версії, старіші за 1.5.9, можуть некоректно виявляти поточні оновлення. Завантажте останній інсталятор вручну з [GitHub Releases](https://github.com/TheVarmax/TruckSim-Widget/releases/latest).
-
 ### 🌍 Англійська та українська
 
 Інтерфейс повністю підтримує англійську та українську мови, включно з можливістю перекладу назв міст у грі.
@@ -146,7 +106,7 @@ TruckSim Widget **назавжди безкоштовний**. Усі основ
 
 Підписка Спонсора відкриває додаткові можливості кастомізації, зручні інструменти та розширену статистику, безпосередньо підтримуючи подальшу розробку проєкту.
 
-[![Стати Спонсором](https://img.shields.io/badge/Стати_Спонсором-trucksim.uk%2Fdonate-FFDD00?style=for-the-badge&logo=buymeacoffee&logoColor=000000)](https://trucksim.uk/donate)
+[Стати Спонсором](https://trucksim.uk/donate)
 
 | Функція | Безкоштовно | Спонсор |
 | --- | :---: | :---: |
@@ -155,6 +115,7 @@ TruckSim Widget **назавжди безкоштовний**. Усі основ
 | Збереження активної доставки | ✅ | ✅ |
 | Автоприховування | ✅ | ✅ |
 | Попередження про швидкість | ✅ | ✅ |
+| Обмежувач швидкості | ❌ | ✅ |
 | Автоматичні оновлення | ✅ | ✅ |
 | Англійська та українська | ✅ | ✅ |
 | Журнал поїздок | Останні 5 рейсів | Необмежено |
@@ -166,7 +127,8 @@ TruckSim Widget **назавжди безкоштовний**. Усі основ
 | Хмарна синхронізація | ❌ | ✅ |
 | Smart Braking Assistant | ❌ | ✅ |
 
-### Інформація журналу поїздок
+<details>
+<summary>Що записує журнал поїздок</summary>
 
 | Доступні дані про поїздку | Безкоштовно | Спонсор |
 | --- | :---: | :---: |
@@ -183,6 +145,8 @@ TruckSim Widget **назавжди безкоштовний**. Усі основ
 | Вантажівка (марка та модель) | ❌ | ✅ |
 | Штрафи (загальна сума та деталізація) | ❌ | ✅ |
 | Експорт у CSV та JSON | ❌ | ✅ |
+
+</details>
 
 ---
 
@@ -243,9 +207,8 @@ TruckSim Widget не підтримує:
 
 ## Примітки
 
-> [!IMPORTANT]
-> **Мінімальна підтримувана версія: 1.6.1**  
-> Онлайн-сервіси (перевірка ліцензії, функції Спонсора та хмарна синхронізація) вимагають TruckSim Widget версії **1.6.1 або новішої**. Старіші версії не можуть перевіряти ліцензії чи синхронізувати дані. Якщо ви використовуєте версію 1.6.0 або старішу, оновіться за допомогою останнього інсталятора для продовження користування онлайн-сервісами.
+> [!TIP]
+> Якщо на старій версії не працює перевірка ліцензії чи Cloud Sync, встановіть [останню стабільну версію](https://github.com/TheVarmax/TruckSim-Widget/releases/latest).
 
 ### Кастомні моди на вантажівки та причепи
 
@@ -257,33 +220,19 @@ TruckSim Widget — незалежний проєкт. Він не пов’яз
 
 ---
 
-## Філософія
-
-> Показуй тільки те, що важливо. Нічого зайвого.
-
-TruckSim Widget ніколи не створювався як ще одна панель приладів.
-
-Його мета проста: дати вам впевненість, що TrucksBook робить свою роботу.
-
-Коли все працює, віджет не заважає. Якщо щось ламається, ви одразу про це дізнаєтеся.
-
-Нічого більше. Нічого менше.
-
----
-
 ## Підтримка
 
 TruckSim Widget є абсолютно безкоштовним для використання. Якщо він допомагає вам стежити за доставками, і ви хотіли б підтримати розробку, зробити це можна тут:
 
 <p align="center">
   <a href="https://buymeacoffee.com/thevarmax">
-    <img src="https://img.shields.io/badge/Buy_Me_A_Coffee-Підтримати-FFDD00?style=for-the-badge&logo=buymeacoffee&logoColor=white">
+    Buy Me a Coffee
   </a>
 </p>
 
 <p align="center">
   <a href="https://send.monobank.ua/8Q2FKkJr3B">
-    <img src="https://img.shields.io/badge/Monobank-Донат-ff5f5f?style=for-the-badge">
+    Monobank
   </a>
 </p>
 
