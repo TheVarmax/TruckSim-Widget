@@ -17,7 +17,7 @@
 
 - **Catch recording issues mid-trip.** See TrucksBook status and get alerts when recording, telemetry, sync, or uploads need attention. TrucksBook still handles the actual recording.
 - **See the essentials without switching windows.** Check your cargo, route, distance and speed. Use Full or Minimal mode, or let the widget hide when everything is fine.
-- **Keep a trip history.** Review your last five trips for free. Supporter adds unlimited history, deeper stats, CSV/JSON export, HUD Mode, themes, Cloud Sync, and Smart Braking Assistant.
+- **Keep a trip history.** Review your last five trips for free. Supporter adds unlimited history, deeper stats, CSV/JSON export, HUD Mode, themes, Cloud Sync, and Speed Limiter.
 
 [See all features](#features) · [Compare Free and Supporter](#free-vs-supporter) · [Installation](#getting-started)
 
@@ -58,8 +58,6 @@ Choose between **Full** and **Minimal** layouts, adjust opacity and scale, and p
 
 Set a custom speed warning threshold and receive clear visual indications and optional looping audio alerts when you reach it. With **Auto** on, the warning only runs on an active job with loaded freight.
 
-**Speed limiter (Supporter):** The limiter has its own Auto switch and follows the same loaded-freight rule when Auto is on.
-
 ### 📖 Trip Logbook
 
 Automatically saves completed deliveries locally and lets you review your driving history at any time.
@@ -87,9 +85,9 @@ Personalize the widget to match your setup:
 
 Synchronize supported widget settings between your computers via TruckSim Cloud, with automatic sync, manual upload/download, and conflict resolution.
 
-### 🛡️ Smart Braking Assistant *(Supporter)*
+### 🛡️ Speed Limiter *(Supporter)*
 
-Helps maintain your TrucksBook **Real** category by gently braking when approaching the configured speed threshold (default: 98 km/h for ETS2, 78 mph for ATS).
+The Speed Limiter applies the brakes when you reach the configured speed threshold (default: **98 km/h in ETS2** and **78 mph in ATS**). Set the widget’s brake key to the same key you use in the game. With the limiter’s own **Auto** switch on, it only works on an active job with loaded freight.
 
 ### 🔄 Automatic updates
 
@@ -116,7 +114,7 @@ Supporter status unlocks additional customization, convenience tools, and extend
 | Active delivery recovery | ✅ | ✅ |
 | Auto-hide | ✅ | ✅ |
 | Speed warnings | ✅ | ✅ |
-| Speed limiter | ❌ | ✅ |
+| Speed Limiter | ❌ | ✅ |
 | Automatic updates | ✅ | ✅ |
 | English & Ukrainian | ✅ | ✅ |
 | Trip Logbook | Last 5 trips | Unlimited |
@@ -126,7 +124,6 @@ Supporter status unlocks additional customization, convenience tools, and extend
 | HUD Mode | ❌ | ✅ |
 | Custom UI Mode & themes | ❌ | ✅ |
 | Cloud Sync | ❌ | ✅ |
-| Smart Braking Assistant | ❌ | ✅ |
 
 <details>
 <summary>What the Trip Logbook records</summary>
