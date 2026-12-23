@@ -82,6 +82,46 @@ namespace ETSOverlay
             }
         }
 
+
+        // Browser activation succeeds only after the authoritative DPAPI file was replaced.
+        // Manual key activation keeps its earlier persistence behavior.
+        internal static bool TryPersistBrowserActivationToken(string token)
+        {
+            byte[] plaintext = Encoding.UTF8.GetBytes(token);
+            try
+            {
+                byte[] encrypted = ProtectedData.Protect(plaintext, null, DataProtectionScope.CurrentUser);
+                try { WriteBrowserTokenAtomically(PrimaryStoragePath, encrypted); }
+                catch { return false; }
+
+                try { WriteBrowserTokenAtomically(BackupStoragePath, encrypted); }
+                catch { /* Primary is authoritative and was already stored. */ }
+                return true;
+            }
+            catch { return false; }
+            finally { CryptographicOperations.ZeroMemory(plaintext); }
+        }
+
+        private static void WriteBrowserTokenAtomically(string path, byte[] encrypted)
+        {
+            string directory = Path.GetDirectoryName(path)!;
+            Directory.CreateDirectory(directory);
+            string staging = Path.Combine(directory, ".activation-" + Guid.NewGuid().ToString("N") + ".tmp");
+            try
+            {
+                using (var writer = new FileStream(staging, FileMode.CreateNew, FileAccess.Write, FileShare.None))
+                {
+                    writer.Write(encrypted);
+                    writer.Flush(flushToDisk: true);
+                }
+                File.Move(staging, path, overwrite: true);
+            }
+            finally
+            {
+                try { File.Delete(staging); } catch { }
+            }
+        }
+
         public static string LoadToken()
         {
             try

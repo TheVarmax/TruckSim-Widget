@@ -1,4 +1,5 @@
 using System.Text.Json.Serialization;
+using TruckSimWidgetSetup.InstallerCore;
 
 namespace TruckSimWidgetSetup.TransactionEngine;
 
@@ -24,6 +25,10 @@ public class TransactionStep
 
     [JsonPropertyName("newHash")]
     public string NewHash { get; set; } = string.Empty;
+
+    [JsonPropertyName("desktopProtocol")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public DesktopProtocolChange? DesktopProtocol { get; set; }
 
     [JsonPropertyName("status")]
     public string Status { get; set; } = "STEP_PENDING";

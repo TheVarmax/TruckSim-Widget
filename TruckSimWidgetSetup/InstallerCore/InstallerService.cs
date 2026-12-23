@@ -8,6 +8,7 @@ using TruckSimWidgetSetup.GameDiscovery;
 using TruckSimWidgetSetup.InstallationState;
 using TruckSimWidgetSetup.PluginManager;
 using TruckSimWidgetSetup.TransactionEngine;
+using TruckSimActivationConfiguration;
 
 namespace TruckSimWidgetSetup.InstallerCore;
 
@@ -195,6 +196,9 @@ public class InstallerService
             // made before the commit: if the install or update fails later, is rolled back or is
             // interrupted and recovered, the entry returns to its previous value and path.
             AutostartRegistration.ApplyDuringInstall(journal, targetDir, cleanInstall: !installInfo.IsInstalled);
+            DesktopProtocolRegistration.ApplyDuringInstall(journal, targetDir,
+                installInfo.IsInstalled ? installInfo.InstallPath : null,
+                configured: DesktopActivationReleaseConfiguration.Enabled != null);
 
             // 10. Create Shortcuts
             ShellHelper.CreateAppShortcuts(targetDir, options.CreateDesktopShortcut);
@@ -249,6 +253,7 @@ public class InstallerService
                 : Constants.GetDefaultAppDir();
 
             journal = TransactionJournal.StartNew("Uninstall", installInfo.InstalledVersion);
+            DesktopProtocolRegistration.RemoveDuringUninstall(journal, appDir);
             // 1. Process telemetry plugins uninstall
             statusText?.Report("Restoring telemetry plugins...");
             if (installInfo.ExistingState != null)

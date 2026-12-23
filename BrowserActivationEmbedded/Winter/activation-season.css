@@ -1,0 +1,98 @@
+/* A contained winter postcard, with matching hints on public forms. */
+.christmas-decor { position:relative; isolation:isolate; display:grid; grid-template-columns:minmax(0,1fr) minmax(0,1.14fr); align-items:center; flex:none; width:min(1180px,calc(100% - 38px)); min-height:116px; margin:14px auto 0; padding:8px clamp(12px,2.5vw,34px); border:1px solid #596052; border-radius:17px; background:radial-gradient(ellipse at 85% 120%,#2a554d 0%,transparent 66%),linear-gradient(111deg,#162739 0%,#152632 54%,#12312e 100%); box-shadow:inset 0 1px 0 rgba(237,210,160,.16),0 12px 27px rgba(7,16,22,.26); pointer-events:none; }
+.christmas-decor::before { position:absolute; inset:5px; z-index:-1; pointer-events:none; content:""; border:1px solid #d3be7b21; border-radius:12px; }
+.christmas-decor__copy { min-width:0; padding-left:clamp(0px,1.5vw,22px); }
+.christmas-decor__kicker { display:flex; align-items:center; gap:6px; margin-bottom:2px; color:#f2cb8a; font-size:10px; line-height:1.25; font-weight:760; letter-spacing:.14em; text-transform:uppercase; }
+.christmas-decor__kicker svg { width:14px; height:14px; flex:none; }
+.christmas-decor__title { display:block; color:#fff2dc; font-size:clamp(19px,3vw,36px); line-height:1.02; font-weight:740; letter-spacing:-.048em; text-wrap:balance; }
+.christmas-decor__scene { display:block; justify-self:end; width:min(100%,372px); height:auto; max-height:120px; overflow:visible; }
+.christmas-decor--home { background:radial-gradient(ellipse at 78% 115%,#31564e 0%,transparent 67%),radial-gradient(ellipse at 21% 114%,#432e3e 0%,transparent 52%),linear-gradient(109deg,#162538,#122831); }
+.christmas-decor--home + #main-content .home-hero { padding-top:clamp(26px,4vw,55px); }
+.christmas-decor--home + #main-content .mock-shell { border-color:#54756d; box-shadow:0 30px 84px #0006,0 0 40px #44876b26; }
+.christmas-decor--support { width:min(1024px,calc(100% - 38px)); }
+.christmas-decor--support + #transactional-content .support-card { border-color:#6c5f43; box-shadow:0 22px 68px #0005,0 0 32px #ceab5d18; }
+.christmas-decor--form { width:min(508px,100%); min-height:108px; margin:0 auto 12px; }
+.christmas-decor--form .christmas-decor__title { font-size:clamp(19px,3vw,28px); }
+.christmas-decor--form + main .glass { border-color:#64766b; box-shadow:inset 0 1px 0 #dfc28530,0 18px 46px #07091260; }
+.christmas-decor--demo { width:min(1000px,calc(100% - 38px)); margin-top:55px; }
+.christmas-decor--demo + #demo-content #demo-main-container { padding-top:24px; }
+.christmas-decor--blocker { width:min(420px,100%); min-height:92px; margin:0 auto 18px; }
+.christmas-decor--blocker .christmas-decor__copy { text-align:left; }
+.christmas-decor--modal { grid-template-columns:minmax(0,1fr) 67px; width:calc(100% - 43px); min-height:65px; padding:4px 9px; border-radius:12px; margin:0 43px 12px 0; background:linear-gradient(125deg,#172938,#25352e); }
+.christmas-decor--modal::before { inset:3px; border-radius:9px; }
+.christmas-decor--modal .christmas-decor__copy { padding-left:0; }
+.christmas-decor--modal .christmas-decor__title { font-size:17px; }
+.christmas-decor--modal .christmas-decor__kicker { font-size:9px; letter-spacing:.07em; }
+.christmas-decor__ornament { display:block; width:67px; height:auto; }
+@media (max-width:1023px) { .christmas-decor--demo { display:none; } }
+@media (max-width:600px) {
+  .christmas-decor:not(.christmas-decor--modal) { min-height:95px; grid-template-columns:minmax(0,1fr) minmax(0,1.15fr); gap:3px; padding:7px 11px; }
+  .christmas-decor--home,.christmas-decor--support { width:calc(100% - 32px); }
+  .christmas-decor__kicker { font-size:9px; letter-spacing:.08em; gap:4px; }
+  .christmas-decor__title { font-size:clamp(17px,5vw,23px); letter-spacing:-.035em; }
+  .christmas-decor__kicker svg { width:12px; height:12px; }
+  .christmas-decor__copy { padding-left:2px; }
+  .christmas-decor--form .christmas-decor__title { font-size:clamp(17px,5vw,23px); }
+}
+@media (forced-colors:active) {
+  .christmas-decor { display:none!important; }
+}
+
+
+/* Fixed viewport plane behind the UI. Each repeat moves by one complete tile. */
+body:has(.winter-snow:not([hidden])) {
+  background-image:radial-gradient(ellipse at 12% 50%,rgba(46,83,111,.25),transparent 42%),radial-gradient(ellipse at 94% 60%,rgba(34,74,74,.21),transparent 39%),radial-gradient(ellipse at 50% -30%,rgba(69,120,189,.11),transparent 44rem);
+  background-size:100% 38rem,100% 38rem,auto;
+  background-position:left top,left top,center top;
+  background-repeat:repeat,repeat,no-repeat;
+}
+#root:has(> .winter-snow) { isolation:isolate; }
+#mobile-blocker:has(> .winter-snow) { isolation:isolate; }
+.winter-snow { position:fixed; inset:0; z-index:-1; overflow:hidden; contain:paint; pointer-events:none; }
+.winter-snow__sheet { position:absolute; inset:calc(-1 * var(--snow-period)) 0 0; background-image:url('/activation-assets/winter-snowfield.svg'); background-size:var(--snow-width) var(--snow-period); background-repeat:repeat; background-position:var(--flake-origin); animation:winter-down var(--snow-speed) linear var(--snow-delay) infinite; will-change:transform; }
+.winter-snow__sheet--near { --snow-width:610px; --snow-period:694px; --snow-speed:31s; --snow-delay:-7s; --flake-origin:23px 37px; opacity:.85; }
+.winter-snow__sheet--far { --snow-width:487px; --snow-period:554px; --snow-speed:48s; --snow-delay:-19s; --flake-origin:173px 108px; opacity:.39; }
+@keyframes winter-down { from { transform:translate3d(0,0,0); } to { transform:translate3d(0,var(--snow-period),0); } }
+.winter-scene { display:flex; position:relative; justify-content:center; align-items:center; flex:none; margin-inline:auto; pointer-events:none; }
+.winter-scene svg { display:block; width:100%; height:auto; max-height:100%; }
+.winter-scene--pass { width:min(575px,calc(100% - 44px)); margin-block:-14px 4px; padding-inline:5px; background:radial-gradient(ellipse at 50% 74%,#243d584e,transparent 68%); }
+.winter-scene--pass svg { max-height:152px; }
+.winter-scene--snowmen { width:min(430px,calc(100% - 54px)); padding:0 4px; margin-block:-12px 3px; background:radial-gradient(ellipse at 50% 78%,#27486277,transparent 66%); }
+.winter-scene--snowmen svg { max-height:112px; }
+.winter-scene--gifts { width:min(320px,100%); margin-block:10px 8px; }
+.winter-scene--gifts svg { max-height:74px; }
+.winter-scene--trail { width:min(260px,76%); margin-block:12px 0; }
+.winter-scene--trail svg { max-height:57px; }
+body:has(.christmas-decor--home) .faq-section,body:has(.christmas-decor--home) .final-cta { border-top-color:#7da7b02e; }
+body:has(.christmas-decor--home) .site-footer { background:linear-gradient(180deg,#152a3a6b,#0b151d72); border-top-color:#7da7b035; }
+body:has(.christmas-decor--support) .transactional-footer { border-top-color:#a68d5545; }
+body:has(.christmas-decor--home) .feature-stories { padding-top:clamp(38px,6vw,75px); }
+.site-footer:has(.winter-scene) { padding-top:14px; }
+body:has(.christmas-decor) #utility-content .glass { box-shadow:inset 0 1px 0 #dfc28530,0 18px 46px #07091260,0 14px 38px #478b7733; }
+@media (max-width:600px) {
+  .winter-scene--pass { margin-block:-8px 0; }
+  .winter-scene--snowmen { margin-block:-4px 0; }
+  .site-footer:has(.winter-scene) { padding-bottom:66px; }
+}
+@media (forced-colors:active) {
+  .winter-scene,.winter-snow { display:none!important; }
+  body:has(.winter-snow:not([hidden])) { background-image:none; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .winter-snow__sheet { animation-name:none; transform:none; will-change:auto; }
+  .winter-snow__sheet--far { display:none; }
+}
+/* This file adapts sizing only. Artwork and snow tile come from website 956e592. */
+.frame:has(>.winter-snow:not([hidden])) { position:relative; isolation:isolate; }
+.frame>.christmas-decor.christmas-decor--form { width:100%; min-height:86px; margin:0 auto 14px; padding:5px 15px; }
+.frame>.christmas-decor .christmas-decor__scene { max-height:92px; }
+.frame>.winter-scene--trail { width:min(234px,72%); margin:10px auto 0; }
+.frame>.winter-scene--trail svg { max-height:47px; }
+[data-activation-season][hidden] { display:none!important; }
+@media (max-width:460px) {
+  .frame>.christmas-decor.christmas-decor--form { min-height:77px; padding:5px 10px; margin-bottom:10px; }
+  .frame>.christmas-decor .christmas-decor__scene { max-height:79px; }
+  .frame>.winter-scene--trail { margin-top:8px; }
+  .frame>.winter-scene--trail svg { max-height:38px; }
+}

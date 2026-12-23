@@ -1,13 +1,15 @@
-<Project Sdk="Microsoft.NET.Sdk">
+﻿<Project Sdk="Microsoft.NET.Sdk">
   <PropertyGroup>
     <OutputType>WinExe</OutputType>
     <TargetFramework>net8.0-windows</TargetFramework>
     <RootNamespace>TruckSim_Widget</RootNamespace>
     <AssemblyName>TruckSim Widget</AssemblyName>
-    <Version>1.6.10</Version>
-    <AssemblyVersion>1.6.10.0</AssemblyVersion>
-    <FileVersion>1.6.10.0</FileVersion>
-    <InformationalVersion>1.6.10</InformationalVersion>
+    <Version>1.6.13</Version>
+    <AssemblyVersion>1.6.13.0</AssemblyVersion>
+    <FileVersion>1.6.13.0</FileVersion>
+    <InformationalVersion>1.6.13</InformationalVersion>
+    <EnableTruckSimPublicDesktopActivation Condition="'$(EnableTruckSimPublicDesktopActivation)' == ''">false</EnableTruckSimPublicDesktopActivation>
+    <DefineConstants Condition="'$(EnableTruckSimPublicDesktopActivation)' == 'true'">$(DefineConstants);TRUCKSIM_PUBLIC_DESKTOP_ACTIVATION</DefineConstants>
     <Nullable>enable</Nullable>
     <ImplicitUsings>enable</ImplicitUsings>
     <UseWPF>true</UseWPF>
@@ -67,6 +69,8 @@
   </ItemGroup>
   <ItemGroup>
     <PackageReference Include="MdXaml" Version="1.27.0" />
+    <PackageReference Include="Duende.IdentityModel.OidcClient" Version="7.1.1" />
+    <PackageReference Include="Microsoft.IdentityModel.JsonWebTokens" Version="8.25.0" />
   </ItemGroup>
   <UsingTask TaskName="CreateTruckSimInstallerPayload" TaskFactory="RoslynCodeTaskFactory" AssemblyFile="$(MSBuildToolsPath)\Microsoft.Build.Tasks.Core.dll">
     <ParameterGroup>
@@ -87,7 +91,7 @@
         try
         {
             var root = Path.GetFullPath(PublishDirectory).TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar) + Path.DirectorySeparatorChar;
-            var required = new[] { "TruckSim Widget.exe", "updater.exe", "ElevatedHelper.exe", "plugin/scs-telemetry.dll" };
+            var required = new[] { "TruckSim Widget.exe", "updater.exe", "ElevatedHelper.exe", "plugin/scs-telemetry.dll", "Assets/icon.png", "Assets/warning.m4a", "Assets/supporter-en.svg", "Assets/supporter-uk.svg" };
             foreach (var relative in required)
             {
                 var path = Path.Combine(root, relative.Replace('/', Path.DirectorySeparatorChar));
@@ -192,10 +196,16 @@
     <Copy SourceFiles="$(MSBuildProjectDirectory)\Updater\bin\$(Configuration)\net8.0-windows\win-x64\publish\updater.exe" DestinationFolder="$(_InstallerPublishDir)" />
     <Copy SourceFiles="$(MSBuildProjectDirectory)\ElevatedHelper\bin\$(Configuration)\net8.0-windows\win-x64\publish\ElevatedHelper.exe" DestinationFolder="$(_InstallerPublishDir)" />
     <CreateTruckSimInstallerPayload PublishDirectory="$(_InstallerPublishDir)" PayloadPath="$(InstallerPackageDir)payload.zip" ManifestPath="$(InstallerPackageDir)manifest.json" PackageVersion="$(Version)" />
-    <Exec Command="dotnet publish &quot;$(MSBuildProjectDirectory)\TruckSimWidgetSetup\TruckSimWidgetSetup.csproj&quot; -c $(Configuration) -r win-x64 --self-contained false -p:PublishSingleFile=true -p:InstallerPayloadPath=&quot;$(InstallerPackageDir)payload.zip&quot; -p:InstallerPluginPath=&quot;$(MSBuildProjectDirectory)\plugin\scs-telemetry.dll&quot; -o &quot;$(InstallerPackageDir)setup-publish&quot; --nologo -v q" />
+    <Exec Command="dotnet publish &quot;$(MSBuildProjectDirectory)\TruckSimWidgetSetup\TruckSimWidgetSetup.csproj&quot; -c $(Configuration) -r win-x64 --self-contained true -p:IncludeNativeLibrariesForSelfExtract=true -p:PublishSingleFile=true -p:EnableTruckSimPublicDesktopActivation=$(EnableTruckSimPublicDesktopActivation) -p:InstallerPayloadPath=&quot;$(InstallerPackageDir)payload.zip&quot; -p:InstallerPluginPath=&quot;$(MSBuildProjectDirectory)\plugin\scs-telemetry.dll&quot; -o &quot;$(InstallerPackageDir)setup-publish&quot; --nologo -v q" />
     <Error Condition="!Exists('$(InstallerPackageDir)setup-publish\TruckSimWidgetSetup.exe')" Text="Installer publish did not produce TruckSimWidgetSetup.exe." />
     <MakeDir Directories="$(_InstallerOutputDir)" />
     <Copy SourceFiles="$(InstallerPackageDir)setup-publish\TruckSimWidgetSetup.exe" DestinationFiles="$(_InstallerOutputDir)TruckSimWidgetSetup-$(Version).exe" />
     <Message Importance="high" Text="Full installer: $(_InstallerOutputDir)TruckSimWidgetSetup-$(Version).exe" />
   </Target>
+  <ItemGroup>
+    <EmbeddedResource Include="BrowserActivationEmbedded\Winter\approved-winter-art.json" LogicalName="TruckSim.BrowserActivation.Winter.approved-winter-art.json" />
+    <EmbeddedResource Include="BrowserActivationEmbedded\Winter\activation-season.css" LogicalName="TruckSim.BrowserActivation.Winter.activation-season.css" />
+    <EmbeddedResource Include="BrowserActivationEmbedded\Winter\winter-snowfield.svg" LogicalName="TruckSim.BrowserActivation.Winter.winter-snowfield.svg" />
+    <EmbeddedResource Include="Assets\icon.png" LogicalName="TruckSim.BrowserActivation.BrandIcon.png" />
+  </ItemGroup>
 </Project>

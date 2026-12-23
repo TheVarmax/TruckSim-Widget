@@ -5,7 +5,9 @@
     <TargetFramework>net8.0-windows</TargetFramework>
     <RootNamespace>TruckSimWidgetSetup</RootNamespace>
     <AssemblyName>TruckSimWidgetSetup</AssemblyName>
-    <Version>1.6.10</Version>
+    <Version>1.6.13</Version>
+    <EnableTruckSimPublicDesktopActivation Condition="'$(EnableTruckSimPublicDesktopActivation)' == ''">false</EnableTruckSimPublicDesktopActivation>
+    <DefineConstants Condition="'$(EnableTruckSimPublicDesktopActivation)' == 'true'">$(DefineConstants);TRUCKSIM_PUBLIC_DESKTOP_ACTIVATION</DefineConstants>
     <Nullable>enable</Nullable>
     <ImplicitUsings>enable</ImplicitUsings>
     <UseWPF>true</UseWPF>
@@ -14,6 +16,7 @@
 
   <ItemGroup>
     <Using Include="System.IO" />
+    <Compile Include="..\DesktopActivationReleaseConfiguration.cs" Link="DesktopActivationReleaseConfiguration.cs" />
   </ItemGroup>
 
 

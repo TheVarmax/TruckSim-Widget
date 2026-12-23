@@ -62,15 +62,21 @@ namespace ETSOverlay
                 _tray = new TrayIconService(WriteLog)
                 {
                     MenuText = () => (
-                        _hiddenInTray
+                        _desktopLicenseDialog?.IsBrowserActivationPending == true
+                            ? (uiLanguage == "uk" ? "Повернутися до активації" : "Return to activation")
+                            : _hiddenInTray
                             ? (uiLanguage == "uk" ? "Показати віджет" : "Show widget")
                             : (uiLanguage == "uk" ? "Згорнути в трей" : "Minimize to tray"),
                         uiLanguage == "uk" ? "Вихід" : "Exit")
                 };
+                _tray.CheckoutCancelText = () => _desktopLicenseDialog?.CanCancelBrowserActivation == true
+                    ? (uiLanguage == "uk" ? "Скасувати активацію" : "Cancel browser activation")
+                    : null;
+                _tray.CheckoutCancelRequested += () => _desktopLicenseDialog?.RequestBrowserActivationCancel();
                 _tray.ShowRequested += () => RestoreFromTray("tray double click");
                 _tray.ToggleRequested += () =>
                 {
-                    if (_hiddenInTray) RestoreFromTray("tray menu");
+                    if (_desktopLicenseDialog?.IsBrowserActivationPending == true || _hiddenInTray) RestoreFromTray("tray menu");
                     else HideToTray("tray menu");
                 };
                 _tray.ExitRequested += () => ShutdownApplication("user_exit");
@@ -240,6 +246,7 @@ namespace ETSOverlay
             {
                 if (!_hiddenInTray)
                 {
+                    if (ReturnToWaitingActivation()) return;
                     // Already visible (e.g. the shortcut was used again): bring it to the front.
                     if (_uiMode == "hud" && _hudWindow != null)
                     {
@@ -281,6 +288,7 @@ namespace ETSOverlay
                 ExitIdleState();
                 if (_autoHideEnabled && _startupComplete && !_mainBorderHovered) StartIdleTimer();
 
+                ReturnToWaitingActivation();
                 var pending = _pendingWhenShown;
                 _pendingWhenShown = null;
                 if (pending != null) Dispatcher.BeginInvoke(pending, DispatcherPriority.ApplicationIdle);
@@ -303,7 +311,7 @@ namespace ETSOverlay
         /// </summary>
         private void EvaluateTrayAutomation(bool gameProcessRunning)
         {
-            if (!_trayReady || _shutdownStarted) return;
+            if (!_trayReady || _shutdownStarted || _desktopLicenseDialog?.IsBrowserActivationPending == true) return;
             TrayAction action;
             try
             {
@@ -339,6 +347,9 @@ namespace ETSOverlay
                 return;
             }
             _shutdownStarted = true;
+            LicenseManager.Instance.OnLicenseChanged -= SyncLicenseEvents;
+            _licenseEvents?.Dispose();
+            _desktopLicenseDialog?.CancelForShutdown();
             WriteLog($"=== OVERLAY SHUTDOWN ({reason}) ===");
 
             try

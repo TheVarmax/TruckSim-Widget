@@ -19,12 +19,37 @@ namespace TruckSim_Widget
 
         private static Mutex? _mutex;
         private static EventWaitHandle? _restoreEvent;
+        private static readonly string ActivationEventName = "TruckSim_Widget_ActivationIntent" + DevInstance.InstanceSuffix;
+        private static EventWaitHandle? _activationEvent;
+        private static DesktopActivationRequest? _queuedActivation;
+        private CancellationTokenSource? _checkoutRelayStop;
+        internal static DesktopActivationRequest? TakeQueuedDesktopActivation() => Interlocked.Exchange(ref _queuedActivation, null);
+        private static void RememberDesktopActivation(DesktopActivationRequest request)
+        {
+            // At most one startup intent. A verified checkout click takes precedence over a simultaneous
+            // legacy generic link; a second click never substitutes its selector mid-attempt.
+            while (true)
+            {
+                var old = Volatile.Read(ref _queuedActivation);
+                if (old?.Checkout != null || (old != null && request.Checkout == null)) return;
+                if (ReferenceEquals(Interlocked.CompareExchange(ref _queuedActivation, request, old), old)) return;
+            }
+        }
         private static Thread? _restoreListener;
         private static volatile bool _exiting;
 
         protected override void OnStartup(StartupEventArgs e)
         {
             // The launch reason is known before any WPF window is created or shown.
+            bool activationConfigured = DesktopActivationPin.Current != null;
+            var request = DesktopActivationIntent.Parse(e.Args);
+            var route = DesktopActivationIntent.Route(e.Args, activationConfigured, isPrimary: true);
+            if (route == DesktopActivationProcessRoute.Ignore)
+            {
+                Shutdown(0);
+                return;
+            }
+
             LaunchContext.Initialize(e.Args);
 
             _mutex = new Mutex(true, MutexName, out bool createdNew);
@@ -33,7 +58,15 @@ namespace TruckSim_Widget
             {
                 // Another instance is already running. A start from the shortcut brings its widget
                 // back; a repeated autostart ends quietly.
-                if (LaunchContext.Current != LaunchReason.Autostart)
+                if (DesktopActivationIntent.Route(e.Args, activationConfigured, isPrimary: false) ==
+                    DesktopActivationProcessRoute.SignalExisting)
+                {
+                    if (request?.Checkout is { } checkout)
+                        _ = CheckoutActivationRelay.SendAsync(CheckoutActivationRelay.Name, checkout, CancellationToken.None)
+                            .GetAwaiter().GetResult();
+                    else SignalActivationIntent();
+                }
+                else if (LaunchContext.Current != LaunchReason.Autostart)
                 {
                     SignalRunningInstance();
                 }
@@ -43,6 +76,16 @@ namespace TruckSim_Widget
                 return;
             }
 
+            if (route == DesktopActivationProcessRoute.QueueHere && request != null) RememberDesktopActivation(request);
+            if (activationConfigured)
+            {
+                _checkoutRelayStop = new CancellationTokenSource();
+                _ = CheckoutActivationRelay.ReceiveAsync(CheckoutActivationRelay.Name, selection =>
+                {
+                    RememberDesktopActivation(new DesktopActivationRequest(selection));
+                    PublishQueuedActivation();
+                }, _checkoutRelayStop.Token);
+            }
             StartRestoreListener();
             SessionEnding += App_SessionEnding;
             base.OnStartup(e);
@@ -60,24 +103,48 @@ namespace TruckSim_Widget
             catch { }
         }
 
+        private static void SignalActivationIntent()
+        {
+            // A second invocation can race initial startup; the signal carries intent only, never a string.
+            for (int i = 0; i < 10; i++)
+            {
+                try
+                {
+                    if (EventWaitHandle.TryOpenExisting(ActivationEventName, out var handle))
+                    {
+                        using (handle) handle.Set();
+                        return;
+                    }
+                }
+                catch { return; }
+                Thread.Sleep(50);
+            }
+        }
+
         private void StartRestoreListener()
         {
             try
             {
                 _restoreEvent = new EventWaitHandle(false, EventResetMode.AutoReset, RestoreEventName);
+                if (DesktopActivationPin.Current != null)
+                    _activationEvent = new EventWaitHandle(false, EventResetMode.AutoReset, ActivationEventName);
+                WaitHandle[] signals = _activationEvent == null ? [_restoreEvent] : [_restoreEvent, _activationEvent];
                 _restoreListener = new Thread(() =>
                 {
                     while (!_exiting)
                     {
                         try
                         {
-                            if (!_restoreEvent.WaitOne()) continue;
+                            int received = WaitHandle.WaitAny(signals);
                             if (_exiting) break;
+                            if (received == 1) RememberDesktopActivation(DesktopActivationRequest.General);
                             Dispatcher.BeginInvoke(new Action(() =>
                             {
                                 if (MainWindow is ETSOverlay.MainWindow mw)
                                 {
-                                    mw.RestoreFromTray("started again");
+                                    if (received == 0) mw.RestoreFromTray("started again");
+                                    else if (mw.IsLoaded && TakeQueuedDesktopActivation() is { } request)
+                                        _ = mw.HandleDesktopActivationIntentAsync(request);
                                 }
                             }));
                         }
@@ -96,6 +163,17 @@ namespace TruckSim_Widget
             catch { }
         }
 
+        private void PublishQueuedActivation()
+        {
+            if (_exiting || Dispatcher.HasShutdownStarted) return;
+            Dispatcher.BeginInvoke(new Action(() =>
+            {
+                if (MainWindow is ETSOverlay.MainWindow { IsLoaded: true } mw &&
+                    TakeQueuedDesktopActivation() is { } request)
+                    _ = mw.HandleDesktopActivationIntentAsync(request);
+            }));
+        }
+
         private void App_SessionEnding(object sender, SessionEndingCancelEventArgs e)
         {
             try
@@ -111,6 +189,8 @@ namespace TruckSim_Widget
         protected override void OnExit(ExitEventArgs e)
         {
             _exiting = true;
+            _checkoutRelayStop?.Cancel();
+            _checkoutRelayStop?.Dispose();
             try
             {
                 _restoreEvent?.Set();
@@ -118,6 +198,8 @@ namespace TruckSim_Widget
             }
             catch { }
             _restoreEvent = null;
+            _activationEvent?.Dispose();
+            _activationEvent = null;
 
             try
             {

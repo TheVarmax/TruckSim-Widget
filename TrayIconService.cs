@@ -32,6 +32,7 @@ namespace ETSOverlay
 
         private const int MenuToggle = 1;
         private const int MenuExit = 2;
+        private const int MenuCheckoutCancel = 3;
         private const uint IconId = 1;
 
         private readonly Action<string> _log;
@@ -49,11 +50,13 @@ namespace ETSOverlay
         public event Action? ToggleRequested;
         /// <summary>"Exit" in the icon menu.</summary>
         public event Action? ExitRequested;
+        public event Action? CheckoutCancelRequested;
         /// <summary>The icon could not be restored after Explorer restarted.</summary>
         public event Action? IconUnavailable;
 
         /// <summary>Texts of the two menu items for the current language and state.</summary>
         public Func<(string toggle, string exit)>? MenuText { get; set; }
+        public Func<string?>? CheckoutCancelText { get; set; }
 
         /// <summary>The icon is in the notification area right now.</summary>
         public bool IsAvailable => _added && !_disposed;
@@ -197,6 +200,8 @@ namespace ETSOverlay
             {
                 var (toggle, exit) = MenuText?.Invoke() ?? ("Show widget", "Exit");
                 AppendMenu(menu, MF_STRING, new IntPtr(MenuToggle), toggle);
+                if (CheckoutCancelText?.Invoke() is { } cancelText)
+                    AppendMenu(menu, MF_STRING, new IntPtr(MenuCheckoutCancel), cancelText);
                 AppendMenu(menu, MF_SEPARATOR, IntPtr.Zero, null);
                 AppendMenu(menu, MF_STRING, new IntPtr(MenuExit), exit);
 
@@ -208,6 +213,7 @@ namespace ETSOverlay
 
                 if (command == MenuToggle) ToggleRequested?.Invoke();
                 else if (command == MenuExit) ExitRequested?.Invoke();
+                else if (command == MenuCheckoutCancel) CheckoutCancelRequested?.Invoke();
             }
             finally
             {

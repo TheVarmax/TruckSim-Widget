@@ -3,8 +3,15 @@
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         Title="Supporter" Width="400" SizeToContent="Height"
         WindowStyle="None" AllowsTransparency="True" Background="Transparent"
-        WindowStartupLocation="CenterScreen" Topmost="True" ShowInTaskbar="False">
+        WindowStartupLocation="CenterScreen" Topmost="True" ShowInTaskbar="True">
     <Window.Resources>
+        <Style x:Key="LicenseActionsPanelStyle" TargetType="StackPanel">
+            <Style.Triggers>
+                <Trigger Property="IsEnabled" Value="False">
+                    <Setter Property="Opacity" Value="0.62"/>
+                </Trigger>
+            </Style.Triggers>
+        </Style>
         <Style TargetType="TextBox">
             <Setter Property="Foreground" Value="White"/>
             <Setter Property="Background" Value="#1A1C20"/>
@@ -50,6 +57,7 @@
                 <RowDefinition Height="Auto"/>
                 <RowDefinition Height="Auto"/>
                 <RowDefinition Height="*"/>
+                <RowDefinition Height="Auto"/>
             </Grid.RowDefinitions>
 
             <!-- Header -->
@@ -61,7 +69,8 @@
             </Border>
 
             <!-- INACTIVE VIEW -->
-            <StackPanel x:Name="InactivePanel" Grid.Row="2" Visibility="Collapsed">
+            <StackPanel x:Name="InactivePanel" Grid.Row="2" Visibility="Collapsed"
+                        Style="{StaticResource LicenseActionsPanelStyle}">
                 <TextBlock x:Name="InactiveDescText" Text="Unlock additional customization options and support future development." 
                            TextWrapping="Wrap" Foreground="#A0A0A0" Margin="0,0,0,15" FontSize="13"/>
                 <TextBlock x:Name="LicenseKeyLabel" Text="License Key" FontSize="12" Foreground="#888888" Margin="0,0,0,4"/>
@@ -71,7 +80,7 @@
                     <Grid.ColumnDefinitions>
                         <ColumnDefinition Width="*"/>
                         <ColumnDefinition Width="10"/>
-                        <ColumnDefinition Width="*"/>
+                        <ColumnDefinition Width="1.25*"/>
                         <ColumnDefinition Width="10"/>
                         <ColumnDefinition Width="*"/>
                     </Grid.ColumnDefinitions>
@@ -99,6 +108,10 @@
                                     <Trigger Property="IsMouseOver" Value="True">
                                         <Setter TargetName="border" Property="Opacity" Value="0.85"/>
                                     </Trigger>
+                                    <Trigger Property="IsEnabled" Value="False">
+                                        <Setter TargetName="border" Property="Background" Value="#3A3D45"/>
+                                        <Setter Property="Foreground" Value="#B1B7C2"/>
+                                    </Trigger>
                                 </ControlTemplate.Triggers>
                             </ControlTemplate>
                         </Button.Template>
@@ -125,7 +138,8 @@
             </StackPanel>
 
             <!-- ACTIVE VIEW -->
-            <StackPanel x:Name="ActivePanel" Grid.Row="2" Visibility="Visible">
+            <StackPanel x:Name="ActivePanel" Grid.Row="2" Visibility="Visible"
+                        Style="{StaticResource LicenseActionsPanelStyle}">
                 <Grid Margin="0,0,0,12">
                     <Grid.ColumnDefinitions>
                         <ColumnDefinition Width="Auto"/>
@@ -147,8 +161,9 @@
                         <ColumnDefinition Width="Auto"/>
                         <ColumnDefinition Width="*"/>
                     </Grid.ColumnDefinitions>
-                    <TextBlock x:Name="LastValidatedLabel" Text="Last Validated:" Foreground="#888888" Width="100"/>
-                    <TextBlock x:Name="ActiveValidatedText" Grid.Column="1" Text="Never"/>
+                    <TextBlock x:Name="LastValidatedLabel" Text="Last Validated:" Foreground="#888888" Width="100"
+                               Padding="0,0,8,0" TextWrapping="Wrap"/>
+                    <TextBlock x:Name="ActiveValidatedText" Grid.Column="1" Text="Never" TextWrapping="Wrap"/>
                 </Grid>
 
                 <Grid>
@@ -157,7 +172,7 @@
                         <ColumnDefinition Width="10"/>
                         <ColumnDefinition Width="*"/>
                         <ColumnDefinition Width="10"/>
-                        <ColumnDefinition Width="*"/>
+                        <ColumnDefinition Width="1.2*"/>
                     </Grid.ColumnDefinitions>
                     <Button x:Name="BtnCloseActive" Grid.Column="0" Content="Close" Click="BtnClose_Click" Height="32" Cursor="Hand" Background="#3A3D45" Foreground="White" BorderThickness="0">
                         <Button.Template>
@@ -205,6 +220,62 @@
                                     <Trigger Property="IsEnabled" Value="False">
                                         <Setter TargetName="border" Property="Background" Value="#3A3D45"/>
                                         <Setter Property="Foreground" Value="#888888"/>
+                                    </Trigger>
+                                </ControlTemplate.Triggers>
+                            </ControlTemplate>
+                        </Button.Template>
+                    </Button>
+                </Grid>
+            </StackPanel>
+            <StackPanel x:Name="BrowserActivationPanel" Grid.Row="3" Visibility="Collapsed" Margin="0,12,0,0">
+                <TextBlock x:Name="BrowserActivationProgress" Visibility="Collapsed"
+                           TextWrapping="Wrap" FontSize="12" Foreground="#E1E9F3" Margin="0,0,0,8"
+                           AutomationProperties.LiveSetting="Polite"/>
+                <Grid>
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="*"/>
+                        <ColumnDefinition Width="Auto"/>
+                    </Grid.ColumnDefinitions>
+                    <Button x:Name="BtnBrowserActivate" Content="Activate in browser" IsEnabled="False"
+                            Click="BtnBrowserActivate_Click" MinHeight="34" Padding="8,4"
+                            Foreground="White" Background="#275B83" BorderThickness="0" Cursor="Hand">
+                        <Button.Template>
+                            <ControlTemplate TargetType="Button">
+                                <Border x:Name="BrowserButtonBorder" Background="{TemplateBinding Background}"
+                                        BorderBrush="Transparent" BorderThickness="1" CornerRadius="6" Padding="{TemplateBinding Padding}">
+                                    <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                                </Border>
+                                <ControlTemplate.Triggers>
+                                    <Trigger Property="IsMouseOver" Value="True">
+                                        <Setter TargetName="BrowserButtonBorder" Property="Background" Value="#326C97"/>
+                                    </Trigger>
+                                    <Trigger Property="IsKeyboardFocused" Value="True">
+                                        <Setter TargetName="BrowserButtonBorder" Property="BorderBrush" Value="#D9E9FF"/>
+                                    </Trigger>
+                                    <Trigger Property="IsEnabled" Value="False">
+                                        <Setter TargetName="BrowserButtonBorder" Property="Background" Value="#414B59"/>
+                                        <Setter Property="Foreground" Value="#C0C7D1"/>
+                                    </Trigger>
+                                </ControlTemplate.Triggers>
+                            </ControlTemplate>
+                        </Button.Template>
+                    </Button>
+                    <Button x:Name="BtnCancelBrowserActivation" Grid.Column="1" Content="Cancel"
+                            Click="BtnCancelBrowserActivation_Click" Visibility="Collapsed"
+                            Foreground="#F4F7FC" Background="#414B59" Cursor="Hand"
+                            MinHeight="34" Padding="12,4" Margin="8,0,0,0">
+                        <Button.Template>
+                            <ControlTemplate TargetType="Button">
+                                <Border x:Name="CancelButtonBorder" Background="{TemplateBinding Background}"
+                                        BorderBrush="#687789" BorderThickness="1" CornerRadius="6" Padding="{TemplateBinding Padding}">
+                                    <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                                </Border>
+                                <ControlTemplate.Triggers>
+                                    <Trigger Property="IsMouseOver" Value="True">
+                                        <Setter TargetName="CancelButtonBorder" Property="Background" Value="#4F5B6C"/>
+                                    </Trigger>
+                                    <Trigger Property="IsKeyboardFocused" Value="True">
+                                        <Setter TargetName="CancelButtonBorder" Property="BorderBrush" Value="#D9E9FF"/>
                                     </Trigger>
                                 </ControlTemplate.Triggers>
                             </ControlTemplate>

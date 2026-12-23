@@ -300,6 +300,8 @@ namespace ETSOverlay
         private bool _wasSettingsVisibleBeforeMinimize = false;
         private DispatcherTimer? _overlayHideTimer;
         private DispatcherTimer? _licenseCheckTimer;
+        private LicenseEventWatcher? _licenseEvents;
+        private void SyncLicenseEvents() => _licenseEvents?.SetCredentials(LicenseManager.Instance.DeviceToken,LicenseManager.Instance.HardwareHash);
         private bool _isHiddenByHud = false;
         private bool _skipStartupAnimation = false;
         private bool _updateSuccessHandled = false;
@@ -537,6 +539,7 @@ namespace ETSOverlay
         {
             InitializeComponent();
             WindowGuard.Attach(this, MainBorder);
+            Activated += (_, _) => ReturnToWaitingActivation();
             _ = Task.Run(() => _passengerVehicles = PassengerVehicleCatalog.Load());
             SpeedLimiterService.Instance.BrakeStateChanged += (isBraking) => 
             {
@@ -600,6 +603,13 @@ namespace ETSOverlay
             catch (Exception ex) { WriteLog(ex.ToString()); }
             if (_lastDeliveredTimestamp < DateTime.Now) _lastDeliveredTimestamp = DateTime.Now;
 
+            _licenseEvents = new LicenseEventWatcher(DevInstance.ApiBaseUrl, t => Dispatcher.InvokeAsync(async () => {
+                if (_shutdownStarted || t != LicenseManager.Instance.DeviceToken) return;
+                await LicenseManager.Instance.ValidateLicenseAsync(GetCurrentVersion(),t);
+                if (_shutdownStarted) return;
+                SaveState(); _settingsWindow?.UpdateLicenseUI();
+            }).Task.Unwrap());
+            LicenseManager.Instance.OnLicenseChanged += SyncLicenseEvents;
             LicenseManager.Instance.OnLicenseChanged += UpdateSupporterVisuals;
             LicenseManager.Instance.OnLicenseChanged += () => ClientPresenceService.Instance.Start();
             LicenseManager.Instance.OnFeaturesValidated += (features, hasCloudSync) =>
@@ -613,6 +623,7 @@ namespace ETSOverlay
             };
 
             LoadState();
+            SyncLicenseEvents();
             LoadGameState(GameType.Ets);
             LoadGameState(GameType.Ats);
             // Deliveries whose trip could not be written to the logbook last time.
@@ -673,6 +684,7 @@ namespace ETSOverlay
             Loaded += async (s, e) =>
             {
                 ClientPresenceService.Instance.Start();
+                if (TruckSim_Widget.App.TakeQueuedDesktopActivation() is { } request) _ = HandleDesktopActivationIntentAsync(request);
                 EnsureHeaderOverlay();
                 UpdatePinIcon();
                 UpdateHeaderOverlayPosition();
@@ -3993,6 +4005,7 @@ namespace ETSOverlay
 
         public void BtnSettings_Click(object? sender, RoutedEventArgs e)
         {
+            if (ReturnToWaitingActivation()) return;
             if (_settingsWindow == null)
             {
                 _settingsWindow = new SettingsWindow(this);
@@ -6725,7 +6738,7 @@ namespace ETSOverlay
 
         private bool CanAutoHideNow()
         {
-            if (!_autoHideEnabled) return false;
+            if (_desktopLicenseDialog?.IsBrowserActivationPending == true || !_autoHideEnabled) return false;
             if (_currentHealth == HealthStatus.Error || _currentHealth == HealthStatus.Warning) return false;
             if (_overlayHover) return false;
             if (_mainBorderHovered) return false;

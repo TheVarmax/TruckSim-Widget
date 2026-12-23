@@ -94,7 +94,8 @@ public class TransactionJournal
         return journal;
     }
 
-    public int BeginStep(string op, string source, string target, string backup, string originalHash)
+    public int BeginStep(string op, string source, string target, string backup, string originalHash,
+        DesktopProtocolChange? desktopProtocol = null)
     {
         lock (_lock)
         {
@@ -107,6 +108,7 @@ public class TransactionJournal
                 TargetPath = target,
                 BackupPath = backup,
                 OriginalHash = originalHash,
+                DesktopProtocol = desktopProtocol,
                 Status = "STEP_PENDING"
             };
 
@@ -177,7 +179,7 @@ public class TransactionJournal
                     !(step.Status == "STEP_PENDING" && step.Operation is
                         "CopyFile" or "CopyPlugin" or "ReplaceFile" or "DeleteFile" or
                         "CreateDir" or "SaveStateFile" or "SaveManifestFile" or "CreateThirdPartyBackup" or
-                        AutostartRegistration.StepChange or AutostartRegistration.StepRemove))
+                        AutostartRegistration.StepChange or AutostartRegistration.StepRemove or DesktopProtocolRegistration.StepName))
                     continue;
 
                 try
@@ -381,6 +383,9 @@ public class TransactionJournal
             case "RegisterWindowsUninstall":
                 WindowsRegistration.Unregister();
                 return true;
+
+            case DesktopProtocolRegistration.StepName:
+                return DesktopProtocolRegistration.Rollback(step);
 
             case AutostartRegistration.StepChange:
             case AutostartRegistration.StepRemove:

@@ -26,7 +26,11 @@ namespace ETSOverlay
             UpdateLicenseUI();
             IsVisibleChanged += (_, _) =>
             {
-                if (IsVisible) SyncAutostartPanel();
+                if (IsVisible)
+                {
+                    SyncAutostartPanel();
+                    UpdateSpeedLimiterAccessHint();
+                }
             };
             LicenseManager.Instance.OnLicenseChanged += LicenseManager_OnLicenseChanged;
 
@@ -87,14 +91,29 @@ namespace ETSOverlay
             base.OnClosed(e);
         }
 
+        private bool _closingForBrowserActivation;
+
+        internal void CloseForBrowserActivation()
+        {
+            _closingForBrowserActivation = true;
+            CloseTransientPanels();
+            Close();
+        }
+
         protected override async void OnClosing(System.ComponentModel.CancelEventArgs e)
         {
+            if (_closingForBrowserActivation)
+            {
+                if (IsVisible) ApplyAppearanceSettings();
+                base.OnClosing(e);
+                return;
+            }
             e.Cancel = true;
             ApplyAppearanceSettings();
             var fadeOut = new System.Windows.Media.Animation.DoubleAnimation(0, TimeSpan.FromSeconds(0.2));
             this.BeginAnimation(Window.OpacityProperty, fadeOut);
             await System.Threading.Tasks.Task.Delay(200);
-            Hide();
+            if (!_closingForBrowserActivation) Hide();
         }
 
         // --- Tabs Handlers ---
@@ -105,6 +124,7 @@ namespace ETSOverlay
             {
                 TabGeneralContent.Visibility = Visibility.Visible;
                 SyncAutostartPanel();
+                UpdateSpeedLimiterAccessHint();
                 TabAppearanceContent.Visibility = Visibility.Collapsed;
                 TabCloudContent.Visibility = Visibility.Collapsed;
                 TabLogbookContent.Visibility = Visibility.Collapsed;
@@ -154,7 +174,7 @@ namespace ETSOverlay
             var fadeOut = new System.Windows.Media.Animation.DoubleAnimation(0, TimeSpan.FromSeconds(0.2));
             this.BeginAnimation(Window.OpacityProperty, fadeOut);
             await System.Threading.Tasks.Task.Delay(200);
-            Hide();
+            if (!_closingForBrowserActivation) Hide();
         }
 
         private void UIModeSelector_SelectionChanged(object sender, SelectionChangedEventArgs e)
@@ -184,9 +204,40 @@ namespace ETSOverlay
             {
                 BtnSpeedLimiterConfig.IsChecked = false;
                 if (SpeedLimiterPopup != null) SpeedLimiterPopup.IsOpen = false;
-                ShowToast(_isUk ? "Потрібна ліцензія Supporter" : "Requires Supporter license");
+                ShowSpeedLimiterAccessDenial();
             }
         }
+
+        private void UpdateSpeedLimiterAccessHint()
+        {
+            if (BtnSpeedLimiterConfig == null) return;
+            var status = LicenseManager.Instance.GetSpeedLimiterAccessDisplay();
+            BtnSpeedLimiterConfig.ToolTip = status == SpeedLimiterAccessDisplay.Available
+                ? (_isUk ? "Налаштувати обмежувач швидкості" : "Configure Speed Limiter")
+                : SpeedLimiterAccessMessage(status);
+        }
+
+        private void ShowSpeedLimiterAccessDenial()
+        {
+            UpdateSpeedLimiterAccessHint();
+            ShowToast(SpeedLimiterAccessMessage(LicenseManager.Instance.GetSpeedLimiterAccessDisplay()), false);
+        }
+
+        private string SpeedLimiterAccessMessage(SpeedLimiterAccessDisplay status) => status switch
+        {
+            SpeedLimiterAccessDisplay.NotActivated => _isUk
+                ? "На цьому пристрої немає активованої ліцензії."
+                : "No license is activated on this device.",
+            SpeedLimiterAccessDisplay.Expired => _isUk
+                ? "Термін дії ліцензії минув."
+                : "Your license has expired.",
+            SpeedLimiterAccessDisplay.NotIncluded => _isUk
+                ? "Ліцензія активна, але обмежувач швидкості недоступний. Якщо очікували доступ, зверніться до підтримки."
+                : "Your license is active, but Speed Limiter access is unavailable. If you expected access, contact support.",
+            _ => _isUk
+                ? "Не вдалося підтвердити доступ до обмежувача швидкості. Перевірте інтернет й спробуйте пізніше."
+                : "Speed Limiter access could not be confirmed. Check your connection and try again later.",
+        };
 
         private void SplitOpacityToggle_Checked(object sender, RoutedEventArgs e)
         {
@@ -324,7 +375,7 @@ namespace ETSOverlay
             if (!license.CanUseSpeedLimiter)
             {
                 SpeedLimiterToggle.IsChecked = false;
-                ShowToast(_isUk ? "Потрібна ліцензія Supporter" : "Requires Supporter license");
+                ShowSpeedLimiterAccessDenial();
                 return;
             }
             SpeedLimiterService.Instance.IsEnabled = true;
@@ -401,8 +452,7 @@ namespace ETSOverlay
 
         private void BtnManageLicense_Click(object sender, RoutedEventArgs e)
         {
-            var dialog = new LicenseDialog(_mainWindow);
-            dialog.ShowDialog();
+            _mainWindow.OpenLicenseDialog();
         }
 
         public void UpdateLicenseUI()
@@ -545,6 +595,7 @@ namespace ETSOverlay
             if (SpeedLimiterPanel != null)
             {
                 SpeedLimiterPanel.Visibility = Visibility.Visible;
+                UpdateSpeedLimiterAccessHint();
                 if (!license.CanUseSpeedLimiter)
                 {
                     SpeedLimiterPopup.IsOpen = false;

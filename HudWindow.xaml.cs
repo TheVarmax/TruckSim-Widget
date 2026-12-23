@@ -15,6 +15,7 @@ namespace ETSOverlay
         {
             InitializeComponent();
             _mainWindow = mainWindow;
+            Activated += (_, _) => _mainWindow.ReturnToWaitingActivation();
             WindowGuard.Attach(this, DataContainer);
             
             // Allow moving the window by dragging it. Only the end of a drag is a position the

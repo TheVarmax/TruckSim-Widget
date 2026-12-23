@@ -66,6 +66,9 @@ namespace ETSOverlay
         [JsonPropertyName("success")]
         public bool Success { get; set; }
 
+        [JsonPropertyName("error")]
+        public string? Error { get; set; }
+
         [JsonPropertyName("deviceToken")]
         public string? DeviceToken { get; set; }
 
@@ -80,6 +83,12 @@ namespace ETSOverlay
         
         [JsonPropertyName("message")]
         public string? Message { get; set; }
+
+        [JsonPropertyName("checkoutSelectionConfirmed")]
+        public bool CheckoutSelectionConfirmed { get; set; }
+
+        [JsonPropertyName("checkoutReplacementConsented")]
+        public bool CheckoutReplacementConsented { get; set; }
     }
 
     public class LicenseInfo
@@ -94,6 +103,7 @@ namespace ETSOverlay
         public string Source { get; set; } = string.Empty;
 
         [JsonPropertyName("validUntil")]
+        [JsonConverter(typeof(LicenseExpiryWireConverter))]
         public DateTime? ExpiresAt { get; set; }
     }
 
@@ -107,19 +117,21 @@ namespace ETSOverlay
     {
         private static readonly string BASE_URL = DevInstance.ApiBaseUrl;
         private static readonly HttpClient SharedHttpClient = new HttpClient();
+        private static readonly HttpClient BoundCheckClient = new(new HttpClientHandler { AllowAutoRedirect = false, UseCookies = false });
+        private readonly HttpClient _checkClient;
 
         private readonly HttpClient _httpClient;
         private readonly Action<string>? _diagnosticLog;
 
         public TruckSimCloudClient()
         {
-            _httpClient = SharedHttpClient;
+            _httpClient = SharedHttpClient; _checkClient = BoundCheckClient;
         }
 
         // Test seam: lets tests stub HTTP responses and capture diagnostics.
         internal TruckSimCloudClient(HttpClient httpClient, Action<string> diagnosticLog)
         {
-            _httpClient = httpClient;
+            _httpClient = httpClient; _checkClient = httpClient;
             _diagnosticLog = diagnosticLog;
         }
 
@@ -183,7 +195,8 @@ namespace ETSOverlay
 
         public async Task<LicenseResponse?> CheckAsync(LicenseCheckRequest request, System.Threading.CancellationToken cancellationToken = default)
         {
-            var response = await _httpClient.PostAsJsonAsync($"{BASE_URL}/license/check", request, cancellationToken);
+            using var response = await _checkClient.PostAsJsonAsync($"{BASE_URL}/license/check", request, cancellationToken);
+            if ((int)response.StatusCode is (>=300 and <400) or 429 or 408) response.EnsureSuccessStatusCode();
             
             if (!response.IsSuccessStatusCode && (int)response.StatusCode >= 500)
             {
@@ -193,23 +206,11 @@ namespace ETSOverlay
             string rawJson = await response.Content.ReadAsStringAsync(cancellationToken);
             WriteSafeLicenseResponseDiagnostic("/license/check", response.StatusCode, rawJson);
 
-            try
-            {
-                var result = System.Text.Json.JsonSerializer.Deserialize<LicenseResponse>(rawJson, new System.Text.Json.JsonSerializerOptions { PropertyNameCaseInsensitive = true });
-                if (result == null && !response.IsSuccessStatusCode)
-                {
-                    return new LicenseResponse { Success = false, Message = "HTTP Error " + response.StatusCode };
-                }
-                return result;
-            }
-            catch (System.Text.Json.JsonException)
-            {
-                if (!response.IsSuccessStatusCode)
-                {
-                    return new LicenseResponse { Success = false, Message = "HTTP Error " + response.StatusCode };
-                }
-                throw;
-            }
+            var result = System.Text.Json.JsonSerializer.Deserialize<LicenseResponse>(rawJson,new System.Text.Json.JsonSerializerOptions {PropertyNameCaseInsensitive=true});
+            // Infrastructure replies (an HTML/JSON proxy error, maintenance, malformed success, etc.) cannot erase a license.
+            if(result?.Success==true && result.License!=null && response.IsSuccessStatusCode) return result;
+            if(result?.Success==false && result.Error is "device_inactive" or "device_blocked" or "device_mismatch" or "device_token_invalid" or "license_not_found" or "license_inactive" or "subscription_inactive" or "subscription_expired" or "user_inactive" or "device_banned" or "device_not_activated" or "unsupported_version") return result;
+            throw new HttpRequestException("No authoritative license response.", null, response.StatusCode);
         }
 
         public async Task<LicenseResponse?> DeactivateAsync(LicenseDeactivationRequest request, System.Threading.CancellationToken cancellationToken = default)
