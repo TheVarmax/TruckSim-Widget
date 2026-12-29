@@ -121,6 +121,12 @@ namespace ETSOverlay
             // Global accent has NO influence when Accent mode is Standard.
             dict["AccentColorBrush"] = isStandardMode ? standardAccent : chosenAccent;
 
+            var accentColor = ((SolidColorBrush)dict["AccentColorBrush"]).Color;
+            double luminance = 0.2126 * accentColor.ScR + 0.7152 * accentColor.ScG + 0.0722 * accentColor.ScB;
+            dict["AccentForegroundBrush"] = luminance > 0.179 ? Brushes.Black : Brushes.White;
+            dict["LicenseSuccessBrush"] = CreateBrush("#76D891");
+            dict["LicenseDangerBrush"] = CreateBrush("#FF8791");
+
             SolidColorBrush GetCardAccent(string cardName, SolidColorBrush standardBrush)
             {
                 if (isStandardMode) return standardBrush;

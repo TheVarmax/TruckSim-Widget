@@ -1,4 +1,4 @@
-param([ValidateSet("Smoke","Bench")] [string]$Scenario="Smoke")
+param([ValidateSet("Smoke","Bench","License")] [string]$Scenario="Smoke")
 $ErrorActionPreference="Stop"
 $root=Join-Path ([IO.Path]::GetTempPath()) ("WidgetQA-"+[Guid]::NewGuid().ToString("N"))
 $project=Join-Path $PSScriptRoot "..\..\TruckSim Widget.csproj"

@@ -1,0 +1,90 @@
+using System;
+using System.IO;
+using System.Threading.Tasks;
+using System.Windows;
+using System.Windows.Media;
+using System.Windows.Media.Imaging;
+using ETSOverlay;
+
+class Smoke
+{
+    [STAThread]
+    static void Main()
+    {
+        if (!DevInstance.IsIsolated) throw new InvalidOperationException("Isolation required");
+        var app = new TruckSim_Widget.App();
+        app.InitializeComponent();
+        app.Startup += async (_, _) =>
+        {
+            try
+            {
+                await Task.Delay(2800);
+                var main = (MainWindow)app.MainWindow;
+                var dialog = new LicenseDialog(main) { ShowActivated = false };
+                dialog.Show();
+                await Task.Delay(350);
+                // Exercise both layouts without contacting the payment provider.
+                dialog.InactivePanel.Visibility = Visibility.Collapsed;
+                dialog.ActivePanel.Visibility = Visibility.Visible;
+                dialog.BrowserActivationPanel.Visibility = Visibility.Collapsed;
+                dialog.ActiveValidatedText.Text = "29 Dec 2026, 12:00 UTC";
+                dialog.BtnManageSubscription.IsEnabled = true;
+                foreach (var (theme, accent, style) in new[] {
+                    ("classic","teal","standard"), ("midnight","blue","rounded"),
+                    ("carbon","violet","standard"), ("oled","amber","rounded") })
+                {
+                    ThemeManager.Instance.ApplyTheme(theme, accent, style, "uniform");
+                    await Task.Delay(180);
+                    if (dialog.DialogSurface.Background != app.FindResource("WindowBackgroundBrush")
+                        || dialog.SubscriptionCard.Background != app.FindResource("CardBackgroundBrush")
+                        || dialog.BtnManageSubscription.Background != app.FindResource("AccentColorBrush")
+                        || dialog.BtnManageSubscription.Foreground != app.FindResource("AccentForegroundBrush")
+                        || dialog.SubscriptionCard.CornerRadius != (CornerRadius)app.FindResource("CardCornerRadius"))
+                        throw new Exception("Stale resources: " + theme);
+                    dialog.BrowserActivationPanel.Visibility = Visibility.Collapsed;
+                    dialog.UpdateLayout();
+                    Capture(dialog, theme);
+                }
+                dialog.ActivePanel.Visibility = Visibility.Collapsed;
+                dialog.InactivePanel.Visibility = Visibility.Visible;
+                dialog.BrowserActivationPanel.Visibility = Visibility.Visible;
+                dialog.BtnBrowserActivate.IsEnabled = true;
+                ThemeManager.Instance.ApplyTheme("midnight", "red", "standard", "uniform");
+                await Task.Delay(220);
+                if (dialog.LicenseKeyInput.Background != app.FindResource("InputBackgroundBrush")
+                    || dialog.BtnBrowserActivate.Background != app.FindResource("AccentColorBrush"))
+                    throw new Exception("Activation controls did not update");
+                Capture(dialog, "activation");
+                main.OnLanguageChanged("uk");
+                var localized = new LicenseDialog(main) { ShowActivated = false };
+                localized.Show();
+                await Task.Delay(350);
+                localized.BrowserActivationPanel.Visibility = Visibility.Collapsed;
+                localized.InactivePanel.Visibility = Visibility.Collapsed;
+                localized.ActivePanel.Visibility = Visibility.Visible;
+                localized.ActiveValidatedText.Text = "29 Dec 2026, 12:00 UTC";
+                localized.BtnManageSubscription.IsEnabled = true;
+                ThemeManager.Instance.ApplyTheme("midnight", "blue", "rounded", "uniform");
+                await Task.Delay(200);
+                Capture(localized, "uk");
+                localized.Close();
+                dialog.Close();
+                Environment.Exit(0);
+            }
+            catch (Exception ex) { Console.WriteLine(ex); Environment.Exit(1); }
+        };
+        app.Run();
+    }
+
+    static void Capture(Window window, string name)
+    {
+        var bitmap = new RenderTargetBitmap((int)Math.Ceiling(window.ActualWidth),
+            (int)Math.Ceiling(window.ActualHeight), 96, 96, PixelFormats.Pbgra32);
+        bitmap.Render((FrameworkElement)window.Content);
+        var encoder = new PngBitmapEncoder();
+        encoder.Frames.Add(BitmapFrame.Create(bitmap));
+        using var output = File.Create(Path.Combine(DevInstance.LocalAppData, name + ".png"));
+        encoder.Save(output);
+        Console.WriteLine(name + " OK");
+    }
+}

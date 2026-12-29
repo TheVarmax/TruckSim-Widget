@@ -160,16 +160,8 @@ namespace ETSOverlay
         {
             MessageBorder.Visibility = Visibility.Visible;
             MessageText.Text = text;
-            if (isError)
-            {
-                MessageBorder.Background = new System.Windows.Media.SolidColorBrush((System.Windows.Media.Color)System.Windows.Media.ColorConverter.ConvertFromString("#3A1C20")); // Subtle red
-                MessageText.Foreground = new System.Windows.Media.SolidColorBrush((System.Windows.Media.Color)System.Windows.Media.ColorConverter.ConvertFromString("#FF5252")); // Bright red
-            }
-            else
-            {
-                MessageBorder.Background = new System.Windows.Media.SolidColorBrush((System.Windows.Media.Color)System.Windows.Media.ColorConverter.ConvertFromString("#1C3A20")); // Subtle green
-                MessageText.Foreground = new System.Windows.Media.SolidColorBrush((System.Windows.Media.Color)System.Windows.Media.ColorConverter.ConvertFromString("#4CAF50")); // Bright green
-            }
+            MessageBorder.SetResourceReference(BorderBrushProperty,
+                isError ? "LicenseDangerBrush" : "LicenseSuccessBrush");
         }
 
         private void ClearMessage()
