@@ -41,24 +41,44 @@
             <Setter Property="MinHeight" Value="34"/>
             <Setter Property="Padding" Value="5,4"/>
             <Setter Property="Cursor" Value="Hand"/>
+            <!-- As in Settings, Tag supplies the hover brush to the shared template. -->
+            <Setter Property="Tag" Value="{Binding Foreground, RelativeSource={RelativeSource Self}}"/>
             <Setter Property="Foreground" Value="{DynamicResource MainTextBrush}"/>
             <Setter Property="Background" Value="{DynamicResource InputBackgroundBrush}"/>
             <Setter Property="BorderBrush" Value="{DynamicResource InputBorderBrush}"/>
             <Setter Property="Template">
                 <Setter.Value>
                     <ControlTemplate TargetType="Button">
-                        <Border x:Name="Face" Background="{TemplateBinding Background}" Padding="{TemplateBinding Padding}"
-                                BorderBrush="{TemplateBinding BorderBrush}" BorderThickness="1" CornerRadius="{DynamicResource CardCornerRadius}">
-                            <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"/>
-                        </Border>
+                        <Grid x:Name="Face">
+                            <Border x:Name="Surface" Background="{TemplateBinding Background}"
+                                    BorderBrush="{TemplateBinding BorderBrush}" BorderThickness="1" CornerRadius="{DynamicResource CardCornerRadius}"/>
+                            <Border x:Name="Hover" Background="{Binding Tag, RelativeSource={RelativeSource TemplatedParent}}" Opacity="0"
+                                    IsHitTestVisible="False" CornerRadius="{DynamicResource CardCornerRadius}"/>
+                            <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center" Margin="{TemplateBinding Padding}"/>
+                        </Grid>
                         <ControlTemplate.Triggers>
-                            <Trigger Property="IsMouseOver" Value="True">
-                                <Setter TargetName="Face" Property="Background" Value="{DynamicResource InputHoverBrush}"/>
-                                <Setter TargetName="Face" Property="BorderBrush" Value="{DynamicResource AccentColorBrush}"/>
-                                <Setter TargetName="Face" Property="TextElement.Foreground" Value="{DynamicResource MainTextBrush}"/>
-                            </Trigger>
+                            <MultiTrigger>
+                                <MultiTrigger.Conditions>
+                                    <Condition Property="IsMouseOver" Value="True"/>
+                                    <Condition Property="IsEnabled" Value="True"/>
+                                </MultiTrigger.Conditions>
+                                <MultiTrigger.EnterActions>
+                                    <BeginStoryboard>
+                                        <Storyboard>
+                                            <DoubleAnimation Storyboard.TargetName="Hover" Storyboard.TargetProperty="Opacity" To="0.14" Duration="0:0:0.12"/>
+                                        </Storyboard>
+                                    </BeginStoryboard>
+                                </MultiTrigger.EnterActions>
+                                <MultiTrigger.ExitActions>
+                                    <BeginStoryboard>
+                                        <Storyboard>
+                                            <DoubleAnimation Storyboard.TargetName="Hover" Storyboard.TargetProperty="Opacity" To="0" Duration="0:0:0.12"/>
+                                        </Storyboard>
+                                    </BeginStoryboard>
+                                </MultiTrigger.ExitActions>
+                            </MultiTrigger>
                             <Trigger Property="IsKeyboardFocused" Value="True">
-                                <Setter TargetName="Face" Property="BorderBrush" Value="{DynamicResource MainTextBrush}"/>
+                                <Setter TargetName="Surface" Property="BorderBrush" Value="{DynamicResource MainTextBrush}"/>
                             </Trigger>
                             <Trigger Property="IsPressed" Value="True">
                                 <Setter TargetName="Face" Property="Opacity" Value="0.78"/>
@@ -76,6 +96,7 @@
             <Setter Property="Background" Value="{DynamicResource AccentColorBrush}"/>
             <Setter Property="BorderBrush" Value="{DynamicResource AccentColorBrush}"/>
             <Setter Property="Foreground" Value="{DynamicResource AccentForegroundBrush}"/>
+            <Setter Property="Tag" Value="{DynamicResource AccentHoverTintBrush}"/>
         </Style>
         <Style TargetType="ToolTip">
             <Setter Property="Background" Value="{DynamicResource CardBackgroundBrush}"/>

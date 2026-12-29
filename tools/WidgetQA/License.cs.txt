@@ -2,6 +2,8 @@ using System;
 using System.IO;
 using System.Threading.Tasks;
 using System.Windows;
+using System.Windows.Controls;
+using System.Reflection;
 using System.Windows.Media;
 using System.Windows.Media.Imaging;
 using ETSOverlay;
@@ -44,6 +46,7 @@ class Smoke
                     dialog.BrowserActivationPanel.Visibility = Visibility.Collapsed;
                     dialog.UpdateLayout();
                     Capture(dialog, theme);
+                    await CheckHover(dialog, theme, dialog.BtnCloseActive, dialog.BtnManageSubscription, dialog.BtnDeactivate);
                 }
                 dialog.ActivePanel.Visibility = Visibility.Collapsed;
                 dialog.InactivePanel.Visibility = Visibility.Visible;
@@ -55,6 +58,12 @@ class Smoke
                     || dialog.BtnBrowserActivate.Background != app.FindResource("AccentColorBrush"))
                     throw new Exception("Activation controls did not update");
                 Capture(dialog, "activation");
+                await CheckHover(dialog, "activation", dialog.BtnCloseInactive, dialog.BtnGetLicense,
+                    dialog.BtnActivate, dialog.BtnBrowserActivate);
+                dialog.BtnBrowserActivate.IsEnabled = false;
+                dialog.BtnCancelBrowserActivation.Visibility = Visibility.Visible;
+                dialog.UpdateLayout();
+                await CheckHover(dialog, "cancel", dialog.BtnCancelBrowserActivation, dialog.BtnBrowserActivate);
                 main.OnLanguageChanged("uk");
                 var localized = new LicenseDialog(main) { ShowActivated = false };
                 localized.Show();
@@ -74,6 +83,31 @@ class Smoke
             catch (Exception ex) { Console.WriteLine(ex); Environment.Exit(1); }
         };
         app.Run();
+    }
+
+    static async Task CheckHover(Window dialog, string name, params Button[] buttons)
+    {
+        // Drive the real template triggers in this isolated QA process without moving the cursor.
+        var key = (DependencyPropertyKey)typeof(UIElement).GetField("IsMouseOverPropertyKey",
+            BindingFlags.Static | BindingFlags.NonPublic)!.GetValue(null)!;
+        foreach (var button in buttons) button.SetValue(key, true);
+        await Task.Delay(250);
+        foreach (var button in buttons)
+        {
+            var overlay = (Border)button.Template.FindName("Hover", button);
+            var surface = (Border)button.Template.FindName("Surface", button);
+            var expected = button.Background == dialog.FindResource("AccentColorBrush")
+                ? dialog.FindResource("AccentHoverTintBrush") : button.Foreground;
+            if ((button.IsEnabled ? overlay.Opacity < 0.13 : overlay.Opacity > 0.001) || overlay.Background != expected ||
+                surface.Background != button.Background || surface.BorderBrush != button.BorderBrush)
+                throw new Exception("Unexpected hover: " + button.Name);
+        }
+        Capture(dialog, name + "-hover");
+        foreach (var button in buttons) button.SetValue(key, false);
+        await Task.Delay(250);
+        foreach (var button in buttons)
+            if (((Border)button.Template.FindName("Hover", button)).Opacity > 0.001)
+                throw new Exception("Hover did not fade out: " + button.Name);
     }
 
     static void Capture(Window window, string name)

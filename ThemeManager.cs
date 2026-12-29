@@ -124,6 +124,7 @@ namespace ETSOverlay
             var accentColor = ((SolidColorBrush)dict["AccentColorBrush"]).Color;
             double luminance = 0.2126 * accentColor.ScR + 0.7152 * accentColor.ScG + 0.0722 * accentColor.ScB;
             dict["AccentForegroundBrush"] = luminance > 0.179 ? Brushes.Black : Brushes.White;
+            dict["AccentHoverTintBrush"] = luminance > 0.179 ? Brushes.White : Brushes.Black;
             dict["LicenseSuccessBrush"] = CreateBrush("#76D891");
             dict["LicenseDangerBrush"] = CreateBrush("#FF8791");
 
