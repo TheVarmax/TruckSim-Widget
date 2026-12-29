@@ -208,6 +208,7 @@ namespace ETSOverlay
                 return false;
             }
 
+            CancelMinimizeForTray();
             _hiddenInTray = true;
             WriteLog($"[TRAY] Hidden to tray ({reason}).");
             try
@@ -347,6 +348,8 @@ namespace ETSOverlay
                 return;
             }
             _shutdownStarted = true;
+            try { SpeedLimiterService.Instance.ReleaseBrake(); }
+            catch (Exception ex) { WriteLog(ex.ToString()); }
             LicenseManager.Instance.OnLicenseChanged -= SyncLicenseEvents;
             _licenseEvents?.Dispose();
             _desktopLicenseDialog?.CancelForShutdown();
@@ -357,10 +360,8 @@ namespace ETSOverlay
                 _deliveryTimer.Update(false);
                 SaveJobState();
                 SaveState();
+                _tripFiles?.Flush();
             }
-            catch (Exception ex) { WriteLog(ex.ToString()); }
-
-            try { SpeedLimiterService.Instance.ReleaseBrake(); }
             catch (Exception ex) { WriteLog(ex.ToString()); }
 
             try

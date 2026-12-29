@@ -28,6 +28,20 @@ namespace ETSOverlay
         /// <summary>Replaces LocalApplicationData for everything the widget reads and writes.</summary>
         public static string LocalAppData => DataRoot ?? Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData);
 
+        // Only the read-only TB inputs can opt into live data during isolated game QA.
+        public static string TrucksBookDataRoot
+        {
+            get
+            {
+#if DEBUG
+                if (IsIsolated && !DevTelemetryReplay.IsActive &&
+                    Environment.GetEnvironmentVariable("TSW_DEV_LIVE_TB") == "1")
+                    return Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData);
+#endif
+                return LocalAppData;
+            }
+        }
+
         public static string ApiBaseUrl => ApiOverride ?? ProductionApi;
 
         /// <summary>Suffix for mutex and event names, so a test instance runs beside the installed one.</summary>

@@ -65,6 +65,7 @@ namespace ETSOverlay
 
         private void SetElementVisibilityInstant(FrameworkElement element, bool show)
         {
+            _transitions.Remove(element);
             element.Visibility = show ? Visibility.Visible : Visibility.Collapsed;
             element.Opacity = show ? 1 : 0;
             element.BeginAnimation(UIElement.OpacityProperty, null);
@@ -88,111 +89,54 @@ namespace ETSOverlay
             }
         }
 
+        private readonly System.Collections.Generic.Dictionary<FrameworkElement, DoubleAnimation> _transitions = new();
+
         private void AnimateElement(FrameworkElement element, bool show)
         {
-            // Skip animation if already in the target state
-            if (show && element.Visibility == Visibility.Visible && Math.Abs(element.Opacity - 1.0) < 0.01) return;
-            if (!show && element.Visibility == Visibility.Collapsed) return;
-
-            double currentOpacity = element.Opacity;
-            var duration = TimeSpan.FromSeconds(0.3);
-            var easing = new System.Windows.Media.Animation.CubicEase { EasingMode = System.Windows.Media.Animation.EasingMode.EaseInOut };
-
-            var opacityAnim = new System.Windows.Media.Animation.DoubleAnimation(currentOpacity, show ? 1 : 0, duration) { EasingFunction = easing, FillBehavior = System.Windows.Media.Animation.FillBehavior.Stop };
-
-            if (!show)
+            bool hidden = element.Visibility == Visibility.Collapsed;
+            if (_transitions.TryGetValue(element, out var previous))
             {
-                opacityAnim.Completed += (s, e) =>
-                {
-                    element.BeginAnimation(UIElement.OpacityProperty, null);
-                    element.Opacity = 0;
-                    if (element.Opacity < 0.01)
-                    {
-                        element.Visibility = Visibility.Collapsed;
-                        element.BeginAnimation(FrameworkElement.WidthProperty, null);
-                        if (element.Tag is string tg && double.TryParse(tg, out double tw))
-                            element.Width = tw;
-                        else
-                            element.Width = double.NaN;
-                    }
-                };
+                if (previous.To == (show ? 1 : 0)) return;
             }
-            else
-            {
-                opacityAnim.Completed += (s, e) =>
-                {
-                    element.BeginAnimation(UIElement.OpacityProperty, null);
-                    element.Opacity = 1;
-                    if (element.Opacity > 0.99)
-                    {
-                        element.BeginAnimation(FrameworkElement.WidthProperty, null);
-                        if (element.Tag is string tg && double.TryParse(tg, out double tw))
-                            element.Width = tw;
-                        else
-                            element.Width = double.NaN;
-                    }
-                };
-            }
+            else if (show == !hidden) return;
 
-            element.BeginAnimation(UIElement.OpacityProperty, opacityAnim);
-
-            double currentWidth = element.ActualWidth;
-            
+            double width = hidden ? 0 : element.ActualWidth;
+            double opacity = hidden ? 0 : element.Opacity;
+            var scale = element.RenderTransform as System.Windows.Media.ScaleTransform;
+            double startScale = hidden ? 0.6 : scale?.ScaleX ?? 1;
+            var duration = TimeSpan.FromMilliseconds(280);
+            var ease = new CubicEase { EasingMode = EasingMode.EaseInOut };
+            var fade = new DoubleAnimation(opacity, show ? 1 : 0, duration) { EasingFunction = ease };
+            _transitions[element] = fade;
+            element.Visibility = Visibility.Visible;
+            element.BeginAnimation(WidthProperty, null);
+            double target = 0;
             if (show)
             {
-                element.BeginAnimation(FrameworkElement.WidthProperty, null);
-                element.Width = 0; // Lock width to 0 BEFORE showing to prevent any layout flash
-                element.Visibility = Visibility.Visible;
-            }
-
-            // Measure without modifying live layout properties to prevent screen flashing
-            double fullWidth;
-            if (element.Tag is string tagStr && double.TryParse(tagStr, out double w))
-            {
-                fullWidth = w;
-            }
-            else
-            {
-                // Temporarily detach property to measure unconstrained desired size
-                object localWidth = element.ReadLocalValue(FrameworkElement.WidthProperty);
-                element.BeginAnimation(FrameworkElement.WidthProperty, null);
-                element.Width = double.NaN;
-                
-                element.Measure(new Size(double.PositiveInfinity, double.PositiveInfinity));
-                fullWidth = element.DesiredSize.Width;
-                
-                // Restore local width so it doesn't affect live layout before animation starts
-                if (localWidth == DependencyProperty.UnsetValue)
-                    element.ClearValue(FrameworkElement.WidthProperty);
+                if (element.Tag is string tag && double.TryParse(tag, out double fixedWidth))
+                    target = fixedWidth;
                 else
-                    element.Width = (double)localWidth;
-            }
-
-            if (currentWidth == 0 && !show) currentWidth = fullWidth;
-            double targetWidth = show ? fullWidth : 0;
-
-            var widthAnim = new System.Windows.Media.Animation.DoubleAnimation(currentWidth, targetWidth, duration) { EasingFunction = easing, FillBehavior = System.Windows.Media.Animation.FillBehavior.Stop };
-            widthAnim.Completed += (s, e) =>
-            {
-                element.BeginAnimation(FrameworkElement.WidthProperty, null);
-                element.Width = targetWidth;
-            };
-            element.BeginAnimation(FrameworkElement.WidthProperty, widthAnim);
-
-            if (element.RenderTransform is System.Windows.Media.ScaleTransform rst)
-            {
-                double currentScale = rst.ScaleX;
-                var scaleAnim = new System.Windows.Media.Animation.DoubleAnimation(currentScale, show ? 1.0 : 0.6, duration) { EasingFunction = easing, FillBehavior = System.Windows.Media.Animation.FillBehavior.Stop };
-                scaleAnim.Completed += (s, e) =>
                 {
-                    rst.BeginAnimation(System.Windows.Media.ScaleTransform.ScaleXProperty, null);
-                    rst.BeginAnimation(System.Windows.Media.ScaleTransform.ScaleYProperty, null);
-                    rst.ScaleX = show ? 1.0 : 0.6;
-                    rst.ScaleY = show ? 1.0 : 0.6;
-                };
-                rst.BeginAnimation(System.Windows.Media.ScaleTransform.ScaleXProperty, scaleAnim);
-                rst.BeginAnimation(System.Windows.Media.ScaleTransform.ScaleYProperty, scaleAnim);
+                    element.Width = double.NaN;
+                    element.Measure(new Size(double.PositiveInfinity, double.PositiveInfinity));
+                    target = Math.Max(0, element.DesiredSize.Width - element.Margin.Left - element.Margin.Right);
+                }
             }
+
+            // Only one completion owns cleanup. Auto-sized fields must follow future text changes.
+            fade.Completed += (_, _) =>
+            {
+                if (_transitions.TryGetValue(element, out var current) && current == fade)
+                    SetElementVisibilityInstant(element, show);
+            };
+            element.BeginAnimation(WidthProperty, new DoubleAnimation(width, target, duration) { EasingFunction = ease });
+            if (scale != null)
+            {
+                var resize = new DoubleAnimation(startScale, show ? 1 : 0.6, duration) { EasingFunction = ease };
+                scale.BeginAnimation(System.Windows.Media.ScaleTransform.ScaleXProperty, resize);
+                scale.BeginAnimation(System.Windows.Media.ScaleTransform.ScaleYProperty, resize);
+            }
+            element.BeginAnimation(OpacityProperty, fade);
         }
 
         private bool _isUpdatingPosition = false;
@@ -269,12 +213,27 @@ namespace ETSOverlay
 
         public double GetDesiredBaseWidth() => GetCardWidth();
 
+        private bool _scaleFitPending;
+
         public void SetScale(double scale)
         {
             if (UIScaleTransform != null)
             {
+                if (UIScaleTransform.ScaleX == scale && UIScaleTransform.ScaleY == scale) return;
                 UIScaleTransform.ScaleX = scale;
                 UIScaleTransform.ScaleY = scale;
+                // Scaling the layout need not change DataContainer's unscaled width.
+                if (!IsVisible || _scaleFitPending) return;
+                _scaleFitPending = true;
+                // Fit after layout, when WindowGuard sees the new transformed bounds.
+                Dispatcher.InvokeAsync(() =>
+                {
+                    _scaleFitPending = false;
+                    if (!IsVisible || WindowState != WindowState.Normal || !double.IsFinite(_targetCenterLeft)) return;
+                    double before = Left;
+                    PlaceAtCenter(_targetCenterLeft, Top);
+                    WindowGuard.FitToScreen(this, () => Left = before);
+                }, System.Windows.Threading.DispatcherPriority.Loaded);
             }
         }
 

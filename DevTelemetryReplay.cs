@@ -22,7 +22,8 @@ namespace ETSOverlay
     /// frame and waits "ms". Paths are telemetry properties, e.g.
     /// "SpecialEventsValues.OnJob", "TruckValues.CurrentValues.DashboardValues.Odometer",
     /// "TrailerValues[0].Attached". "game": false makes the game process look closed (no frames
-    /// are sent while it is closed). Library events (JobStarted, JobDelivered, JobCancelled, Fined)
+    /// are sent while it is closed). Set Game to "Ats" or "Ets2" in "set". In an isolated
+    /// run, "tb": true enables the test instance's own TrucksBook log. Library events (JobStarted, JobDelivered, JobCancelled, Fined)
     /// are raised on rising flags, like the telemetry library does, including flags that are
     /// already on in the first frame.
     /// </summary>
@@ -38,6 +39,9 @@ namespace ETSOverlay
 
         /// <summary>The game process as the script says (replay mode only).</summary>
         public static bool GameRunning { get; private set; } = true;
+
+        public static bool IsAts { get; private set; }
+        public static bool TrucksBookRunning { get; private set; }
 
         /// <summary>Starts the replay for the window. False when replay mode is off.</summary>
         public static bool Start(MainWindow window)
@@ -69,8 +73,16 @@ namespace ETSOverlay
                     var root = doc.RootElement;
                     if (root.TryGetProperty("note", out var note)) window.Dispatcher.Invoke(() => window.WriteLog($"[REPLAY] {note.GetString()}"));
                     if (root.TryGetProperty("game", out var game)) GameRunning = game.GetBoolean();
+                    if (DevInstance.IsIsolated && root.TryGetProperty("tb", out var tb))
+                        TrucksBookRunning = tb.GetBoolean();
                     if (root.TryGetProperty("set", out var set))
                         foreach (var prop in set.EnumerateObject()) state[prop.Name] = ToValue(prop.Value);
+                    if (state.TryGetValue("Game", out var simulator))
+                    {
+                        bool ats = string.Equals(simulator?.ToString(), "Ats", StringComparison.OrdinalIgnoreCase);
+                        if (IsAts != ats) lastFlags.Clear();
+                        IsAts = ats;
+                    }
                     int repeat = root.TryGetProperty("repeat", out var r) ? r.GetInt32() : 1;
                     int ms = root.TryGetProperty("ms", out var m) ? m.GetInt32() : 50;
                     root.TryGetProperty("add", out var add);

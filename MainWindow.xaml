@@ -57,7 +57,7 @@
                         <Border x:Name="StatusCardBg" Grid.Column="2" Style="{StaticResource InfoCardStyle}" Height="{Binding ActualHeight, ElementName=StatusCard}"/>
                     </Grid>
                     
-                    <StackPanel Grid.Row="1" x:Name="CollapsibleSectionBgs" Margin="{Binding Margin, ElementName=CollapsibleSection}" Visibility="{Binding Visibility, ElementName=CollapsibleSection}">
+                    <StackPanel Grid.Row="1" x:Name="CollapsibleSectionBgs" Height="{Binding ActualHeight, ElementName=CollapsibleSection}" Opacity="{Binding Opacity, ElementName=CollapsibleSection}" ClipToBounds="True" Margin="{Binding Margin, ElementName=CollapsibleSection}" Visibility="{Binding Visibility, ElementName=CollapsibleSection}">
                         <Grid Margin="{Binding Margin, ElementName=GameCardsGrid}" Visibility="{Binding Visibility, ElementName=GameCardsGrid}">
                             <Grid.ColumnDefinitions>
                                 <ColumnDefinition Width="*"/>

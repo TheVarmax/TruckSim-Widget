@@ -31,13 +31,12 @@ namespace ETSOverlay
                 this.DragMove();
         }
 
-        private async void BtnClose_Click(object sender, RoutedEventArgs e)
+        private void BtnClose_Click(object sender, RoutedEventArgs e)
         {
             this.IsEnabled = false;
             var fadeOut = new DoubleAnimation(0, TimeSpan.FromSeconds(0.2));
-            this.BeginAnimation(Window.OpacityProperty, fadeOut);
-            await System.Threading.Tasks.Task.Delay(200);
-            this.Close();
+            fadeOut.Completed += (_, _) => { if (IsLoaded) Close(); };
+            BeginAnimation(OpacityProperty, fadeOut);
         }
 
         private void Toggle_Changed(object sender, RoutedEventArgs e)

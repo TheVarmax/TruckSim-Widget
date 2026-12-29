@@ -100,7 +100,7 @@ namespace ETSOverlay
             Close();
         }
 
-        protected override async void OnClosing(System.ComponentModel.CancelEventArgs e)
+        protected override void OnClosing(System.ComponentModel.CancelEventArgs e)
         {
             if (_closingForBrowserActivation)
             {
@@ -110,10 +110,7 @@ namespace ETSOverlay
             }
             e.Cancel = true;
             ApplyAppearanceSettings();
-            var fadeOut = new System.Windows.Media.Animation.DoubleAnimation(0, TimeSpan.FromSeconds(0.2));
-            this.BeginAnimation(Window.OpacityProperty, fadeOut);
-            await System.Threading.Tasks.Task.Delay(200);
-            if (!_closingForBrowserActivation) Hide();
+            FadeOutAndHide();
         }
 
         // --- Tabs Handlers ---
@@ -169,12 +166,19 @@ namespace ETSOverlay
 
         // --- General Event Handlers ---
 
-        private async void BtnCloseSettings_Click(object sender, RoutedEventArgs e)
+        private void BtnCloseSettings_Click(object sender, RoutedEventArgs e) => FadeOutAndHide();
+
+        private void FadeOutAndHide()
         {
-            var fadeOut = new System.Windows.Media.Animation.DoubleAnimation(0, TimeSpan.FromSeconds(0.2));
-            this.BeginAnimation(Window.OpacityProperty, fadeOut);
-            await System.Threading.Tasks.Task.Delay(200);
-            if (!_closingForBrowserActivation) Hide();
+            // A new fade-in replaces this clock when Settings is reopened mid-close.
+            var fade = new System.Windows.Media.Animation.DoubleAnimation(Opacity, 0, TimeSpan.FromMilliseconds(200));
+            fade.Completed += (_, _) =>
+            {
+                if (_closingForBrowserActivation || Opacity > 0) return;
+                Hide();
+                BeginAnimation(OpacityProperty, null);
+            };
+            BeginAnimation(OpacityProperty, fade);
         }
 
         private void UIModeSelector_SelectionChanged(object sender, SelectionChangedEventArgs e)

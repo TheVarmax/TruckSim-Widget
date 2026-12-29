@@ -26,7 +26,7 @@ namespace ETSOverlay
 
     public partial class MainWindow : Window
     {
-        private enum GameType
+        internal enum GameType
         {
             Unknown,
             Ets,
@@ -50,9 +50,12 @@ namespace ETSOverlay
 
         private bool locked = false;
         private DispatcherTimer? tbTimer;
-        private string logFilePath = Path.Combine(DevInstance.LocalAppData, @"TrucksBook\log.txt");
-        private string deliveriesFolderPath = Path.Combine(DevInstance.LocalAppData, @"TrucksBook\deliveries");
-        private string deliveredFolderPath = Path.Combine(DevInstance.LocalAppData, @"TrucksBook\delivered");
+#if DEBUG
+        private string? _lastDebugStatus;
+#endif
+        private string logFilePath = Path.Combine(DevInstance.TrucksBookDataRoot, @"TrucksBook\log.txt");
+        private string deliveriesFolderPath = Path.Combine(DevInstance.TrucksBookDataRoot, @"TrucksBook\deliveries");
+        private string deliveredFolderPath = Path.Combine(DevInstance.TrucksBookDataRoot, @"TrucksBook\delivered");
         private string stateFilePath;
         private string appLogFilePath; // Наш новый файл логов
 
@@ -60,7 +63,8 @@ namespace ETSOverlay
 
         private bool isRace = false;
         private bool isDelivering = false;
-        private bool isGameOnline = false;
+        private volatile bool isGameOnline;
+        private bool _sdkWasConnected;
         private bool isPaused = false;
         private bool isProfileLoaded = false;
         private bool isEtsRunning = false;
@@ -84,12 +88,14 @@ namespace ETSOverlay
         private int _pendingNewJobTicks = 0;
         private string _lastIdentityDiag = "";
         private DeliveryFingerprint? _currentFingerprint;
+        private (string? From, string? To, string? Sender, string? Receiver, string? Cargo, uint Deadline, string? Market) _lastOrder;
         // True once this telemetry session has shown the tracked delivery as active.
         private bool _sessionJobConfirmed = false;
         // A cancel event of the game waits here until it is clear whose it is.
         private CancelEventReview _cancelReview = new();
         // Delivered / paused / resumed, read from the job flags of the telemetry plugin.
         private JobEventTracker _jobEvents = new();
+        private readonly DeliveryConfirmation _deliveryConfirmation = new();
         // Distance of the tracked delivery as odometer stretches (rolled back with a loaded save).
         private OdometerLedger _kmLedger = new();
         // Record the ledger belongs to ("" = none loaded).
@@ -129,7 +135,7 @@ namespace ETSOverlay
         private long _tripFinesTotal = 0;
         private List<TripFine> _tripFines = new();
         private bool _pendingDeliveryData = false;
-        private bool _pendingFineData = false;
+        private volatile bool _pendingFineData = false;
         private string _tripTruckBrand = "";
         private string _tripTruckName = "";
         private float _tripPlannedDistKm;
@@ -176,12 +182,21 @@ namespace ETSOverlay
         private float _ghostDistance = -1f;
         private string _ghostDestination = ""; // Для защиты, если километраж совпадет
         private bool _isGhostData = false;
+        private long _nextJobDumpMs;
+        private long _nextGhostWarningMs;
 
-        private DateTime lastTelemetryUpdate = DateTime.Now;
+        private long _lastTelemetryTick = Environment.TickCount64;
+        private static readonly Brush ActiveGameBrush = CreateFrozenBrush(122, 197, 205);
+        private static readonly Brush OnlineBrush = CreateFrozenBrush(82, 193, 79);
+
+        private static Brush CreateFrozenBrush(byte r, byte g, byte b)
+        {
+            var brush = new SolidColorBrush(Color.FromRgb(r, g, b));
+            brush.Freeze();
+            return brush;
+        }
         private bool _isManualMinimize = false;
-        private long _lastLogFileSize = -1;
-        private DateTime _lastLogFileModified = DateTime.MinValue;
-        private string[]? _cachedLogLines = null;
+        private readonly TrucksBookLog _tbLog = new();
 
         // Состояния для сверки
         private bool _telHasActiveJob = false;
@@ -233,7 +248,7 @@ namespace ETSOverlay
         private bool _isIdle = false;
         private const int IdleDelaySeconds = 3;
         private const double IdleOpacity = 0.25;
-        private int _autoHideQuietMs = 0;
+        private long _quietSince = Environment.TickCount64;
         private const int AutoHideTickMs = 250;
         private bool _mainBorderHovered = false;
         private bool _startupComplete = false;
@@ -535,6 +550,9 @@ namespace ETSOverlay
             }
         }
 
+        private TripFiles? _tripFiles;
+        private TripFiles TripStorage => _tripFiles ??= new TripFiles(WriteLog);
+
         public MainWindow()
         {
             InitializeComponent();
@@ -590,7 +608,7 @@ namespace ETSOverlay
             {
                 if (Directory.Exists(deliveredFolderPath))
                 {
-                    var latestDelivered = Directory.GetFiles(deliveredFolderPath, "*", SearchOption.TopDirectoryOnly)
+                    var latestDelivered = Directory.EnumerateFiles(deliveredFolderPath, "*", SearchOption.TopDirectoryOnly)
                         .Select(p => new FileInfo(p))
                         .OrderByDescending(f => f.LastWriteTimeUtc)
                         .FirstOrDefault();
@@ -661,7 +679,18 @@ namespace ETSOverlay
 
             tbTimer = new DispatcherTimer();
             tbTimer.Interval = TimeSpan.FromSeconds(1);
-            tbTimer.Tick += (s, e) => { CheckStatusAndProcesses(); };
+            tbTimer.Tick += (s, e) =>
+            {
+                CheckStatusAndProcesses();
+#if DEBUG
+                if (DevInstance.IsIsolated)
+                {
+                    string state = $"{_currentGame} | {GameStatus.Text} | {StatusValue.Text} | {TbStatus.Text} | {SpeedUnit.Text} | {GetDistanceUnitShort()}";
+                    if (state != _lastDebugStatus) WriteLog($"[UI] {state}");
+                    _lastDebugStatus = state;
+                }
+#endif
+            };
             tbTimer.Start();
 
             // Idle timer for autohide
@@ -675,7 +704,10 @@ namespace ETSOverlay
             // to prevent auto-hide from triggering during the intro animation
 
             // Auto-check for updates on startup (silent mode)
-            _ = CheckForUpdatesAsync(silent: true);
+#if DEBUG
+            if (!DevInstance.IsIsolated || CheckUpdateSimulationArgs())
+#endif
+                _ = CheckForUpdatesAsync(silent: true);
 
             // Validate license in the background
             _ = ValidateLicenseOnStartupAsync();
@@ -703,7 +735,7 @@ namespace ETSOverlay
                     ApplyDualLayerOpacity();
                     if (_autoHideEnabled && !_mainBorderHovered)
                     {
-                        _autoHideQuietMs = 0;
+                        _quietSince = Environment.TickCount64;
                         StartIdleTimer();
                     }
 
@@ -782,7 +814,7 @@ namespace ETSOverlay
                 ApplyDualLayerOpacity();
                 if (_autoHideEnabled && !_mainBorderHovered)
                 {
-                    _autoHideQuietMs = 0;
+                    _quietSince = Environment.TickCount64;
                     StartIdleTimer();
                 }
             };
@@ -848,8 +880,9 @@ namespace ETSOverlay
             tel.Fined += Telemetry_Fined;
         }
 
+        private volatile bool _pendingStart;
         private bool _jobCancelledOrDeliveredFlag = false;
-        private bool _pendingCancelledData = false;
+        private volatile bool _pendingCancelledData = false;
 
         /// <summary>
         /// Replay mode (development builds): one telemetry frame with the library events the
@@ -874,7 +907,7 @@ namespace ETSOverlay
         private void Telemetry_JobStarted(object? sender, EventArgs e)
         {
             WriteLog("[EVENT] Job Started fired by telemetry.");
-            _jobCancelledOrDeliveredFlag = false;
+            _pendingStart = true;
             _pendingCancelledData = false;
         }
 
@@ -1073,7 +1106,7 @@ namespace ETSOverlay
                 _sessionJobConfirmed = false;
                 ClearCurrentGameJobData();
                 _deliveredIndicatorUntil = DateTime.Now.AddSeconds(10);
-                UpdateStatusUI(LocalizeStatus("DELIVERED"), new SolidColorBrush(Color.FromRgb(82, 193, 79)), true);
+                UpdateStatusUI(LocalizeStatus("DELIVERED"), OnlineBrush, true);
             }
 
             RetryPendingTripSaves();
@@ -1205,18 +1238,54 @@ namespace ETSOverlay
             base.OnStateChanged(e);
         }
 
+        // The SDK marks frames unchanged when timestamp and pause are unchanged.
+        // In the profile menu the clock can stay at zero while the SDK connects.
+        internal static bool ShouldProcessTelemetry(bool updated, bool sdkActive, bool online) =>
+            updated || sdkActive != online;
+
+        internal static GameType SelectGame(bool ets, bool ats, GameType current)
+        {
+            if (ets && ats && current != GameType.Unknown) return current;
+            return ats ? GameType.Ats : ets ? GameType.Ets : GameType.Unknown;
+        }
+
         private void Telemetry_Data(SCSTelemetry data, bool updated)
         {
-            lastTelemetryUpdate = DateTime.Now;
+            // The SDK owns the frame. Finish consuming it before returning to the producer.
+            // Session resets, pulse detection and UI updates run serially on one dispatcher.
+            if (Dispatcher.HasShutdownStarted) return;
+            try { Dispatcher.Invoke(() => ProcessTelemetry(data, updated)); }
+            catch (OperationCanceledException) when (Dispatcher.HasShutdownStarted) { }
+        }
+
+        private void ProcessTelemetry(SCSTelemetry data, bool updated)
+        {
+            if (_shutdownStarted) return;
+            if (data.SdkActive && isAtsRunning && isEtsRunning && data.Game != SCSGame.Unknown
+                && (!isGameOnline || Environment.TickCount64 - _lastTelemetryTick > 1500))
+                SetCurrentGame(data.Game == SCSGame.Ats ? GameType.Ats : GameType.Ets);
+
+            if (_currentGame == GameType.Unknown ||
+                (data.Game != SCSGame.Unknown && data.Game != (UseMiles ? SCSGame.Ats : SCSGame.Ets2)))
+            {
+                _pendingStart = _pendingCancelledData = _pendingFineData = false;
+                return;
+            }
+            _lastTelemetryTick = Environment.TickCount64;
+            if (!data.SdkActive) _pendingStart = _pendingCancelledData = _pendingFineData = false;
+            if (_pendingStart) _jobCancelledOrDeliveredFlag = false;
+            _pendingStart = false;
 
             // The order state from the job flags. Only the game's delivery pulse is a delivery: the
             // JobFinished flag also turns on when the order is paused or cancelled.
             var special = data.SpecialEventsValues;
             if (special != null)
             {
+                if (!data.SdkActive) _deliveryConfirmation.Reset();
+                else _deliveryConfirmation.ObserveSdk(special.OnJob, special.JobCancelled, Environment.TickCount64);
                 var jobEvent = _jobEvents.Observe(
                     new JobFlags(data.SdkActive, special.OnJob, special.JobFinished, special.JobDelivered, special.JobCancelled),
-                    Environment.TickCount64);
+                    Environment.TickCount64, _sessionJobConfirmed && _cargoWasLoaded && _tripTrackingActive);
                 if (jobEvent == JobEvent.Delivered)
                 {
                     if (_tripTrackingActive || _cargoWasLoaded)
@@ -1246,58 +1315,52 @@ namespace ETSOverlay
             if (_pendingCancelledData)
             {
                 _pendingCancelledData = false;
-                Dispatcher.Invoke(() => OpenCancelReview("telemetry.JobCancelled event"));
+                OpenCancelReview("telemetry.JobCancelled event");
             }
 
             if (_pendingDeliveryData)
             {
                 _pendingDeliveryData = false;
-                Dispatcher.Invoke(() =>
+                if (data.GamePlay.JobDelivered.Revenue > 0)
                 {
-                    if (data.GamePlay.JobDelivered.Revenue > 0)
-                    {
-                        _tripIncome = (ulong)data.GamePlay.JobDelivered.Revenue;
-                        WriteLog($"[EVENT] Job Delivered revenue updated from telemetry: {_tripIncome}");
-                    }
-                    try
-                    {
-                        ProcessJobDelivered();
-                    }
-                    catch (Exception ex)
-                    {
-                        WriteLog($"[ERROR] Exception in ProcessJobDelivered: {ex}");
-                    }
-                });
+                    _tripIncome = (ulong)data.GamePlay.JobDelivered.Revenue;
+                    WriteLog($"[EVENT] Job Delivered revenue updated from telemetry: {_tripIncome}");
+                }
+                try
+                {
+                    ProcessJobDelivered();
+                }
+                catch (Exception ex)
+                {
+                    WriteLog($"[ERROR] Exception in ProcessJobDelivered: {ex}");
+                }
             }
 
             if (_pendingFineData)
             {
                 _pendingFineData = false;
-                Dispatcher.Invoke(() =>
+                if (data.GamePlay.FinedEvent.Amount > 0)
                 {
-                    if (data.GamePlay.FinedEvent.Amount > 0)
-                    {
-                        var fine = new TripFine { Amount = data.GamePlay.FinedEvent.Amount, Offence = data.GamePlay.FinedEvent.Offence.ToString() };
-                        lock (_tripFines) { _tripFines.Add(fine); }
-                        _tripFinesTotal += fine.Amount;
-                        WriteLog($"[EVENT] Fined processed: {fine.Offence}, amount: {fine.Amount}");
-                        if (jobDrivenDistance > 0) SaveJobState();
-                    }
-                });
+                    var fine = new TripFine { Amount = data.GamePlay.FinedEvent.Amount, Offence = data.GamePlay.FinedEvent.Offence.ToString() };
+                    lock (_tripFines) { _tripFines.Add(fine); }
+                    _tripFinesTotal += fine.Amount;
+                    WriteLog($"[EVENT] Fined processed: {fine.Offence}, amount: {fine.Amount}");
+                    if (jobDrivenDistance > 0) SaveJobState();
+                }
             }
 
-            if (!updated) return;
-
-            Dispatcher.Invoke(() =>
+            if (ShouldProcessTelemetry(updated, data.SdkActive, isGameOnline))
             {
-                if (!isGameOnline && data.SdkActive) 
+                if (!isGameOnline && data.SdkActive)
                 {
+                    _sdkWasConnected = true;
                     WriteLog("Game telemetry CONNECTED");
                     _needsLocationCheck = true;
                     ClientPresenceService.Instance.RecordEvent("telemetry_connected", "Game telemetry connected");
                 }
                 else if (isGameOnline && !data.SdkActive)
                 {
+                    SpeedLimiterService.Instance.ReleaseBrake();
                     WriteLog("Game telemetry DISCONNECTED (SdkActive = false)");
                     if (_cargoWasLoaded || !string.IsNullOrWhiteSpace(CurrentLastJobId) || jobDrivenDistance > 0)
                     {
@@ -1305,17 +1368,16 @@ namespace ETSOverlay
                         SaveGameState(_currentGame);
                     }
                     ResetDisplay(false);
-                    SpeedLimiterService.Instance.ReleaseBrake();
                     ClientPresenceService.Instance.RecordEvent("telemetry_disconnected", "Game telemetry disconnected");
                 }
                 isGameOnline = data.SdkActive;
                 isPaused = data.Paused;
 
-                if (isEtsRunning || _currentGame == GameType.Ets)
+                if (_currentGame == GameType.Ets)
                 {
                     _currentGameVersion = ClientPresenceService.Instance.Ets2Version;
                 }
-                else if (isAtsRunning || _currentGame == GameType.Ats)
+                else if (_currentGame == GameType.Ats)
                 {
                     _currentGameVersion = ClientPresenceService.Instance.AtsVersion;
                 }
@@ -1376,12 +1438,17 @@ namespace ETSOverlay
 
                     // The delivery is identified by the confirmed TrucksBook id or by the stable
                     // attributes of the order, never by the route or the planned distance.
-                    var fingerprint = DeliveryFingerprint.Create(
-                        data.JobValues?.CitySourceId, data.JobValues?.CityDestinationId,
-                        data.JobValues?.CompanySourceId, data.JobValues?.CompanyDestinationId,
-                        data.JobValues?.CargoValues?.Id, data.JobValues?.DeliveryTime?.Value ?? 0,
-                        data.JobValues?.Market.ToString());
-                    _currentFingerprint = fingerprint;
+                    var order = (From: data.JobValues?.CitySourceId, To: data.JobValues?.CityDestinationId,
+                        Sender: data.JobValues?.CompanySourceId, Receiver: data.JobValues?.CompanyDestinationId,
+                        Cargo: data.JobValues?.CargoValues?.Id, Deadline: data.JobValues?.DeliveryTime?.Value ?? 0,
+                        Market: data.JobValues?.Market.ToString());
+                    if (_currentFingerprint == null || order != _lastOrder)
+                    {
+                        _currentFingerprint = DeliveryFingerprint.Create(order.From, order.To, order.Sender,
+                            order.Receiver, order.Cargo, order.Deadline, order.Market);
+                        _lastOrder = order;
+                    }
+                    var fingerprint = _currentFingerprint;
                     string fingerprintKey = fingerprint.IsComplete ? fingerprint.ToKey() : "";
                     var identity = DeliveryIdentityResolver.Resolve(CurrentGameJobRecords(), new DeliveryObservation
                     {
@@ -1515,7 +1582,9 @@ namespace ETSOverlay
                     bool isCargoLoaded = _cargoLoadedTicks >= 3;
 
                     bool isOnJobInTelemetry = data.SpecialEventsValues != null && data.SpecialEventsValues.OnJob;
-                    bool isJobDeliveredInTelemetry = data.SpecialEventsValues != null && (data.SpecialEventsValues.JobDelivered || data.SpecialEventsValues.JobFinished);
+                    // The previous job's end flags can remain set for the entire next drive.
+                    bool isJobDeliveredInTelemetry = !isOnJobInTelemetry && data.SpecialEventsValues != null
+                        && (data.SpecialEventsValues.JobDelivered || data.SpecialEventsValues.JobFinished);
                     bool hasJobInfo = !excluded && _hasEnteredCabin && plannedDist > 0.5f && !string.IsNullOrWhiteSpace(data.JobValues?.CityDestination);
 
                     // 1. ПРОВЕРКА ИСТОЧНИКА ПРАВДЫ (TELEMETRY SDK):
@@ -1622,17 +1691,12 @@ namespace ETSOverlay
                         }
                     }
 
-                    // DUMP JOB VALUES FOR DEBUGGING
-                    if (data.JobValues != null && !_forceProfileUnloaded)
+                    // Keep diagnostics off the frame-by-frame serialization path.
+                    if (data.JobValues != null && !_forceProfileUnloaded && !isCargoLoaded && plannedDist > 0.5f
+                        && nowMs >= _nextJobDumpMs)
                     {
-                        var jsonDump = System.Text.Json.JsonSerializer.Serialize(data.JobValues, new System.Text.Json.JsonSerializerOptions { WriteIndented = false });
-                        // Чтобы не спамить каждый тик, пишем только если изменилась plannedDist или раз в 5 секунд?
-                        // Проще просто записать один раз, если есть расхождение
-                        if (!isCargoLoaded && plannedDist > 0.5f) {
-                             // Just log it every 100 ticks
-                             if (DateTime.Now.Second % 5 == 0 && DateTime.Now.Millisecond < 100)
-                                WriteLog($"[JOB DATA DUMP] NavDist: {data.NavigationValues.NavigationDistance} | {jsonDump}");
-                        }
+                        _nextJobDumpMs = nowMs + 5000;
+                        WriteLog($"[JOB DATA DUMP] NavDist: {data.NavigationValues.NavigationDistance} | {JsonSerializer.Serialize(data.JobValues)}");
                     }
 
                     float currentOdo = data.TruckValues.CurrentValues.DashboardValues.Odometer;
@@ -1674,20 +1738,8 @@ namespace ETSOverlay
 
                     if (_awaitingTelemetryJob && hasJobInfo)
                     {
-                        if (_isTbRunning)
-                        {
-                            if (_tbHasActiveJob && !string.IsNullOrWhiteSpace(CurrentTbJobId))
-                            {
-                                // TB активно подтверждает заказ — его ID уже учтён при определении доставки
-                            }
-                            else if (!_tbSaysNoJob && string.IsNullOrWhiteSpace(CurrentTbJobId))
-                            {
-                                // TB ещё парсит лог и не вынес вердикт — подождём
-                                return;
-                            }
-                            // Если _tbSaysNoJob=true — используем telemetryJobId (не доверяем истории)
-                        }
-
+                        // A missing/rotating TB log must not block local progress. The resolver
+                        // links a confirmed TB id later without changing the saved record key.
                         _awaitingTelemetryJob = false;
                         string previousJobId = CurrentLastJobId;
                         CurrentLastJobId = resolvedJobId;
@@ -1832,7 +1884,9 @@ namespace ETSOverlay
                                 // ДВОЙНАЯ ПРОВЕРКА: телеметрия говорит груз есть,
                                 // но если TB запущен и говорит «нет активного заказа» —
                                 // это фантомное/устаревшее состояние игры. Не считаем груз взятым.
-                                bool tbAllowsCargo = !_isTbRunning || _tbHasActiveJob;
+                                bool tbAllowsCargo = !_isTbRunning || _tbHasActiveJob
+                                    || (_awaitingTbResponse && !_tbSaysNoJob && isOnJobInTelemetry
+                                        && _isTrailerAttached && fingerprint.IsComplete && !_isGhostData);
                                 if (tbAllowsCargo)
                                 {
                                     _cargoWasLoaded = true;
@@ -1875,10 +1929,12 @@ namespace ETSOverlay
                                     try
                                     {
                                         string processName = _currentGame == GameType.Ats ? "amtrucks" : "eurotrucks2";
-                                        var procs = System.Diagnostics.Process.GetProcessesByName(processName);
-                                        if (procs.Length > 0)
+                                        var procs = Process.GetProcessesByName(processName);
+                                        using var gameProcess = procs.FirstOrDefault();
+                                        for (int i = 1; i < procs.Length; i++) procs[i].Dispose();
+                                        if (gameProcess != null)
                                         {
-                                            foreach (System.Diagnostics.ProcessModule module in procs[0].Modules)
+                                            foreach (System.Diagnostics.ProcessModule module in gameProcess.Modules)
                                             {
                                                 if (module.ModuleName != null && (module.ModuleName.Contains("ets2mp") || module.ModuleName.Contains("atsmp")))
                                                 {
@@ -1890,7 +1946,7 @@ namespace ETSOverlay
                                     }
                                     catch { /* Access denied or process exited */ }
 
-                                    if (isTruckersMP || Process.GetProcessesByName("TruckersMP").Any() || Process.GetProcessesByName("TruckersMP-Launcher").Any())
+                                    if (isTruckersMP || IsProcessRunning("TruckersMP") || IsProcessRunning("TruckersMP-Launcher"))
                                         _tripPlayMode = "TruckersMP";
                                     else if (data.MultiplayerTimeOffset != 0)
                                         _tripPlayMode = "Convoy";
@@ -1905,7 +1961,11 @@ namespace ETSOverlay
                                 else
                                 {
                                     // TB говорит нет заказа — телеметрия врёт (ghost data)
-                                    WriteLog($"Ghost cargo ignored: telemetry says loaded but TB has no active job.");
+                                    if (nowMs >= _nextGhostWarningMs)
+                                    {
+                                        _nextGhostWarningMs = nowMs + 5000;
+                                        WriteLog("Ghost cargo ignored: telemetry says loaded but TB has no active job.");
+                                    }
                                 }
                             }
 
@@ -1944,7 +2004,7 @@ namespace ETSOverlay
                                 {
                                     _kmLedger.Add(currentOdo - addedKm, currentOdo, TruckKeyOf(data));
                                     _jobDrivenKm = _kmLedger.TotalKm;
-                                    SaveJobState();
+                                    SaveJobSnapshot(cargoReset: false, progressOnly: true);
                                 }
                                 else if (_odo.LastResult == OdometerDeltaResult.Implausible || _odo.LastResult == OdometerDeltaResult.Gap)
                                 {
@@ -2077,7 +2137,7 @@ namespace ETSOverlay
                         _deliveredIndicatorUntil = DateTime.MinValue;
                         _deliveredFromLogUntil = DateTime.MinValue;
                         GameStatus.Text = LocalizeStatus("GAME_ACTIVE");
-                        GameStatus.Foreground = new SolidColorBrush(Color.FromRgb(122, 197, 205));
+                        GameStatus.Foreground = ActiveGameBrush;
                     }
 
                     bool isActivelyDriving = _tripTrackingActive && _cargoWasLoaded && isCargoLoaded && !isPaused && isProfileLoaded && _hasEnteredCabin;
@@ -2087,7 +2147,14 @@ namespace ETSOverlay
                 {
                     _deliveryTimer.Update(false);
                 }
-            });
+            }
+        }
+
+        private static bool IsProcessRunning(string name)
+        {
+            var processes = Process.GetProcessesByName(name);
+            foreach (var process in processes) process.Dispose();
+            return processes.Length != 0;
         }
 
         private void CheckStatusAndProcesses()
@@ -2100,35 +2167,29 @@ namespace ETSOverlay
 
             // Snapshot previous state before update
             bool wasTbRunning = _isTbRunning;
-            isEtsRunning = Process.GetProcessesByName("eurotrucks2").Any();
-            isAtsRunning = Process.GetProcessesByName("amtrucks").Any();
-            _isTbRunning = Process.GetProcessesByName("TB Client").Any();
+            isEtsRunning = IsProcessRunning("eurotrucks2");
+            isAtsRunning = IsProcessRunning("amtrucks");
+            _isTbRunning = IsProcessRunning("TB Client");
             if (DevTelemetryReplay.IsActive)
             {
-                // Replay: the script is the game; TrucksBook is not part of it.
-                isEtsRunning = DevTelemetryReplay.GameRunning;
-                isAtsRunning = false;
-                _isTbRunning = false;
+                // Replay uses only the simulated processes.
+                isAtsRunning = DevTelemetryReplay.GameRunning && DevTelemetryReplay.IsAts;
+                isEtsRunning = DevTelemetryReplay.GameRunning && !DevTelemetryReplay.IsAts;
+                _isTbRunning = DevTelemetryReplay.TrucksBookRunning;
             }
             bool isGameRunning = isEtsRunning || isAtsRunning;
             // Only the processes decide: pause, menu, profile loading or lost telemetry are not "closed".
             EvaluateTrayAutomation(isGameRunning);
 
-            if (isAtsRunning)
-            {
-                SetCurrentGame(GameType.Ats);
-            }
-            else if (isEtsRunning)
-            {
-                SetCurrentGame(GameType.Ets);
-            }
+            var selected = SelectGame(isEtsRunning, isAtsRunning, _currentGame);
+            SetCurrentGame(selected);
             if (isGameRunning != _wasGameRunning)
             {
                 if (isGameRunning)
                 {
                     ClientPresenceService.Instance.RecordEvent("game_started", $"Game started: {_currentGame}", new()
                     {
-                        ["game"] = isAtsRunning ? "ats" : "ets2"
+                        ["game"] = selected == GameType.Ats ? "ats" : "ets2"
                     });
                 }
                 else
@@ -2139,12 +2200,11 @@ namespace ETSOverlay
                 _wasGameRunning = isGameRunning;
             }
 
-            if (isGameOnline && (DateTime.Now - lastTelemetryUpdate).TotalSeconds > 1.5)
-            {
-                isGameOnline = false;
-            }
+            long silenceMs = Environment.TickCount64 - _lastTelemetryTick;
+            bool telemetryTimedOut = isGameOnline && silenceMs > 1500;
+            if (telemetryTimedOut) isGameOnline = false;
 
-            if (isGameRunning && !DevTelemetryReplay.IsActive && (DateTime.Now - lastTelemetryUpdate).TotalSeconds > 5)
+            if (isGameRunning && !DevTelemetryReplay.IsActive && silenceMs > 5000)
             {
                 try
                 {
@@ -2159,7 +2219,7 @@ namespace ETSOverlay
                     telemetry?.Dispose();
                     telemetry = new SCSSdkTelemetry();
                     HookTelemetryEvents(telemetry);
-                    lastTelemetryUpdate = DateTime.Now;
+                    _lastTelemetryTick = Environment.TickCount64;
                     WriteLog("Reinitialized telemetry connection");
                 }
                 catch (Exception ex) { WriteLog(ex.ToString()); }
@@ -2181,11 +2241,11 @@ namespace ETSOverlay
             }
 
             string? runningGameVersion = null;
-            if (isEtsRunning)
+            if (selected == GameType.Ets)
             {
                 runningGameVersion = ClientPresenceService.Instance.Ets2Version ?? _currentGameVersion;
             }
-            else if (isAtsRunning)
+            else if (selected == GameType.Ats)
             {
                 runningGameVersion = ClientPresenceService.Instance.AtsVersion ?? _currentGameVersion;
             }
@@ -2193,7 +2253,7 @@ namespace ETSOverlay
             ClientPresenceService.Instance.UpdateLiveState(s =>
             {
                 s.GameRunning = isGameRunning;
-                s.Game = isAtsRunning ? "ats" : (isEtsRunning ? "ets2" : null);
+                s.Game = selected == GameType.Ats ? "ats" : (isEtsRunning ? "ets2" : null);
                 s.GameVersion = runningGameVersion;
                 s.TelemetryConnected = isGameOnline;
                 s.TrucksBookConnected = _isTbRunning;
@@ -2205,8 +2265,9 @@ namespace ETSOverlay
             if (!isGameRunning || !isGameOnline)
             {
                 _deliveryTimer.Update(false);
-                if (isGameOnline || (GameStatus.Text != "OFFLINE" && GameStatus.Text != LocalizeStatus("GAME_OFFLINE")))
+                if (isGameOnline || telemetryTimedOut)
                 {
+                    SpeedLimiterService.Instance.ReleaseBrake();
                     WriteLog("Game closed or went offline");
                     if (_cargoWasLoaded || !string.IsNullOrWhiteSpace(CurrentLastJobId) || jobDrivenDistance > 0)
                     {
@@ -2216,12 +2277,12 @@ namespace ETSOverlay
                     WriteLog($"Resetting display (preserving active job state in storage)");
                     isGameOnline = false;
                     ResetDisplay(false);
-                    SpeedLimiterService.Instance.ReleaseBrake();
                 }
+                UpdateWaitingStatus(isGameRunning);
                 TbStatus.Text = _isTbRunning ? LocalizeStatus("TB_ONLINE") : LocalizeStatus("TB_OFFLINE");
                 if (_isTbRunning)
                 {
-                    if (ActiveAccentMode == "standard") TbStatus.Foreground = new SolidColorBrush(Color.FromRgb(82, 193, 79));
+                    if (ActiveAccentMode == "standard") TbStatus.Foreground = OnlineBrush;
                     else TbStatus.SetResourceReference(TextBlock.ForegroundProperty, "AccentBrush_Sim");
                 }
                 else
@@ -2234,25 +2295,27 @@ namespace ETSOverlay
                 _desyncSeconds = 0;
                 _isDesync = false;
                 // Save the stopped game's delivery before losing its ETS/ATS identity.
-                if (!isGameRunning) _currentGame = GameType.Unknown;
+                if (!isGameRunning && _currentGame != GameType.Unknown)
+                {
+                    _currentGame = GameType.Unknown;
+                    _sdkWasConnected = false;
+                    SpeedUnit.Text = MaxUnit.Text = GetSpeedUnitText();
+                    DistanceInfo.Text = GetZeroDistanceText();
+                    UpdateSpeedWarningText();
+                }
                 return;
             }
 
             if (!_isTbRunning)
             {
-                TbStatus.Text = LocalizeStatus("TB_OFFLINE");
-                TbStatus.Foreground = Brushes.Red;
-                _tbHasActiveJob = false;
-                _isRecordingBroken = true;
-                _desyncSeconds = 0;
-                _isDesync = false;
+                ResetTrucksBookStatus();
             }
             else
             {
                 try
                 {
                     _tbHasActiveJob = false;
-                    GetTbActiveJobFromFolders(out var folderJobId, out var deliveredInfo);
+                    GetTbActiveJobFromFolders(out _, out var deliveredInfo);
                     if (deliveredInfo.HasValue)
                     {
                         var (deliveredId, deliveredTime) = deliveredInfo.Value;
@@ -2270,245 +2333,74 @@ namespace ETSOverlay
                         }
                     }
 
-                    if (!_tbHasActiveJob && !string.IsNullOrWhiteSpace(CurrentLastDeliveredJobId))
+                    // A folder notification may precede the SDK pulse or refer to an older
+                    // cancelled job. Never clear another record or erase a pending logbook trip.
+                    if (!_tripTrackingActive && !_cargoWasLoaded && !_telHasJobInfo && !_awaitingTelemetryJob
+                        && !string.IsNullOrWhiteSpace(CurrentLastDeliveredJobId)
+                        && CurrentRecordHasId(CurrentLastDeliveredJobId))
                     {
-                        if (CurrentRecordHasId(CurrentLastDeliveredJobId) || _cancelledJobs.Contains(CurrentLastDeliveredJobId))
-                        {
-                            // Удаляем доставленный заказ из памяти и из файлов
-                            string deliveredRecordId = CurrentRecordHasId(CurrentLastDeliveredJobId) ? CurrentLastJobId : CurrentLastDeliveredJobId;
-                            string deliveredKey = GetJobStateKey(deliveredRecordId);
-                            if (_jobStates.ContainsKey(deliveredKey))
-                            {
-                                _jobStates.Remove(deliveredKey);
-                                WriteLog($"Delivered job removed from memory: {deliveredRecordId}");
-                            }
-                            // Удаляем файл доставленного заказа из папки игры
-                            DeleteIndividualJobFile(_currentGame, deliveredRecordId);
-                            ClearCurrentGameJobData();
-                            CurrentLastDeliveredJobId = "";
-                        }
-                    }
-
-                    if (!string.IsNullOrWhiteSpace(folderJobId))
-                    {
-                        // Deleted unused assignment
+                        string deliveredRecordId = CurrentLastJobId;
+                        _jobStates.Remove(GetJobStateKey(deliveredRecordId));
+                        DeleteIndividualJobFile(_currentGame, deliveredRecordId);
+                        CurrentLastDeliveredJobId = "";
+                        ClearCurrentGameJobData();
                     }
 
                     if (File.Exists(logFilePath))
                     {
-                        var logInfo = new FileInfo(logFilePath);
-                        // Skip re-reading if file hasn't changed since last check
-                        if (logInfo.Length == _lastLogFileSize && logInfo.LastWriteTimeUtc == _lastLogFileModified && _cachedLogLines != null)
+                        var log = _tbLog.Read(logFilePath, _currentGame == GameType.Ats);
+                        string? trackedId = _sessionJobConfirmed && _tripTrackingActive && _cargoWasLoaded
+                            && isGameOnline && !_cancelReview.IsOpen && CurrentRecordHasId(CurrentTbJobId)
+                            ? CurrentTbJobId : null;
+                        if (_deliveryConfirmation.Confirm(log, trackedId, Environment.TickCount64))
                         {
-                            // Use cached lines — file hasn't changed
+                            WriteLog($"[EVENT] SDK order ended and TrucksBook confirmed delivery {trackedId}.");
+                            _jobCancelledOrDeliveredFlag = true;
+                            ProcessJobDelivered();
                         }
-                        else
+                        if (log.HasSession)
                         {
-                            _lastLogFileSize = logInfo.Length;
-                            _lastLogFileModified = logInfo.LastWriteTimeUtc;
-                            using var fs = new FileStream(logFilePath, FileMode.Open, FileAccess.Read, FileShare.ReadWrite);
-                            using var sr = new StreamReader(fs, System.Text.Encoding.UTF8, true);
-                            string content = sr.ReadToEnd();
-                            _cachedLogLines = content.Split(new[] { '\r', '\n' }, StringSplitOptions.RemoveEmptyEntries);
-                        }
-                        string[] lines = _cachedLogLines ?? Array.Empty<string>();
-
-                        if (lines.Length > 0)
-                        {
-                            string tbState = LocalizeStatus("TB_ONLINE");
-                            Brush tbColor = new SolidColorBrush(Color.FromRgb(82, 193, 79));
-                            bool isRecordingBroken = false;
-                            bool kmLostWarning = false;
-
-                            int lastStartEts = -1, lastFinishEts = -1, lastEmptyEts = -1;
-                            int lastStartAts = -1, lastFinishAts = -1, lastEmptyAts = -1;
-                            int lastProfileLoad = -1, lastProfileLeave = -1;
-                            string? latestDeliveryIdEts = null;
-                            string? latestDeliveryIdAts = null;
-                            GameType logGame = _currentGame;
-                            int lastTbErrorIdx = -1;
-                            int lastTbConnectedIdx = -1;
-                            int lastDisconnectIdx = -1;
-                            int lastTelemetryActivityIdx = -1;
-                            int lastDeliveredIdx = -1;
-                            int lastDecryptOkIdx = -1;
-                            int lastUploadedIdx = -1;
-                            int lastFoundFilesIdx = -1;
-                            int lastDeliveryNotStartedIdx = -1;
-                            int lastExitGameIdx = -1;
-                            int disconnectsAfterDelivery = 0;
-                            bool wasDelivered = false;
-
-                            int lastAtsLaunch = Array.FindLastIndex(lines, l => l.Contains("Launched game (ats)", StringComparison.OrdinalIgnoreCase));
-                            int lastEtsLaunch = Array.FindLastIndex(lines, l => l.Contains("Launched game (ets)", StringComparison.OrdinalIgnoreCase));
-                            if (lastAtsLaunch > lastEtsLaunch)
-                            {
-                                SetCurrentGame(GameType.Ats);
-                                logGame = GameType.Ats;
-                            }
-                            else if (lastEtsLaunch > lastAtsLaunch)
-                            {
-                                SetCurrentGame(GameType.Ets);
-                                logGame = GameType.Ets;
-                            }
-
-                            int logScopeStart = _currentGame == GameType.Ats ? lastAtsLaunch : lastEtsLaunch;
-                            if (logScopeStart < 0) logScopeStart = 0;
-
-                            for (int i = 0; i < lines.Length; i++)
-                            {
-                                string line = lines[i];
-                                bool isInScope = i >= logScopeStart;
-                                if (line.Contains("Launched game (ats)", StringComparison.OrdinalIgnoreCase)) logGame = GameType.Ats;
-                                else if (line.Contains("Launched game (ets)", StringComparison.OrdinalIgnoreCase)) logGame = GameType.Ets;
-                                else if (line.Contains("American Truck Simulator", StringComparison.OrdinalIgnoreCase)) logGame = GameType.Ats;
-                                else if (line.Contains("Euro Truck Simulator", StringComparison.OrdinalIgnoreCase)) logGame = GameType.Ets;
-
-                                if (isInScope)
-                                {
-                                    if (line.Contains("Drive without Client")) kmLostWarning = true;
-                                    if (Regex.IsMatch(line, "Connected\\s+to\\s+telemetry", RegexOptions.IgnoreCase))
-                                    {
-                                        lastTbConnectedIdx = i;
-                                        lastTelemetryActivityIdx = i;
-                                    }
-                                    if (line.Contains("Delivery not started with client", StringComparison.OrdinalIgnoreCase))
-                                    {
-                                        lastDeliveryNotStartedIdx = i;
-                                    }
-                                    if (line.Contains("Login failed") || line.Contains("could not be resolved")) { tbState = LocalizeStatus("TB_OFFLINE_NET"); tbColor = Brushes.Red; isRecordingBroken = true; lastTbErrorIdx = i; }
-                                    else if (line.Contains("Problem with processes thread", StringComparison.OrdinalIgnoreCase)
-                                        || line.Contains("turn off client", StringComparison.OrdinalIgnoreCase)
-                                        || Regex.IsMatch(line, "Disconnected\\s+from\\s+telemetry", RegexOptions.IgnoreCase))
-                                    {
-                                        lastDisconnectIdx = i;
-                                    }
-                                    if (line.Contains("Exit game", StringComparison.OrdinalIgnoreCase) || line.Contains("Exit the game", StringComparison.OrdinalIgnoreCase))
-                                    {
-                                        lastExitGameIdx = i;
-                                    }
-                                }
-
-                                // Отслеживаем старты и стопы заказов
-                                // Убедитесь, что парсинг логов является авторитетным источником для активного ID заказа
-                                if (line.Contains("- Starting delivery") || line.Contains("- Delivery exist"))
-                                {
-                                    lastTelemetryActivityIdx = i;
-                                    if (logGame == GameType.Ats) lastStartAts = i;
-                                    else lastStartEts = i;
-                                    var extracted = TryExtractTbJobId(line);
-                                    if (!string.IsNullOrWhiteSpace(extracted))
-                                    {
-                                        if (logGame == GameType.Ats) latestDeliveryIdAts = extracted;
-                                        else latestDeliveryIdEts = extracted;
-                                    }
-                                }
-                                if (line.Contains("File (", StringComparison.OrdinalIgnoreCase) && line.Contains(") is yours", StringComparison.OrdinalIgnoreCase))
-                                {
-                                    var extracted = TryExtractTbJobId(line);
-                                    if (!string.IsNullOrWhiteSpace(extracted))
-                                    {
-                                        if (logGame == GameType.Ats) latestDeliveryIdAts = extracted;
-                                        else latestDeliveryIdEts = extracted;
-                                    }
-                                }
-                                if (line.Contains("- Delivered") || line.Contains("- Cancelled"))
-                                {
-                                    lastDeliveredIdx = i;
-                                    lastTelemetryActivityIdx = i;
-                                    if (logGame == GameType.Ats) lastFinishAts = i;
-                                    else lastFinishEts = i;
-                                    wasDelivered = line.Contains("- Delivered");
-                                }
-                                if (line.Contains("Found owner files: 0") || line.Contains("Found files: 0"))
-                                {
-                                    if (logGame == GameType.Ats) lastEmptyAts = i;
-                                    else lastEmptyEts = i;
-                                }
-
-                                if (line.Contains("Found files: 1", StringComparison.OrdinalIgnoreCase))
-                                {
-                                    lastFoundFilesIdx = i;
-                                }
-
-                                if (line.Contains("Decrypt delivered ok", StringComparison.OrdinalIgnoreCase))
-                                {
-                                    lastDecryptOkIdx = i;
-                                }
-
-                                if (line.Contains("File is uploaded", StringComparison.OrdinalIgnoreCase))
-                                {
-                                    lastUploadedIdx = i;
-                                }
-
-                                if (line.Contains("Tollgate", StringComparison.OrdinalIgnoreCase)
-                                    || line.Contains("Ferry", StringComparison.OrdinalIgnoreCase))
-                                {
-                                    lastTelemetryActivityIdx = i;
-                                }
-
-                                if (lastDeliveredIdx >= 0 && Regex.IsMatch(line, "Disconnected\\s+from\\s+telemetry", RegexOptions.IgnoreCase) && i > lastDeliveredIdx)
-                                {
-                                    disconnectsAfterDelivery++;
-                                }
-
-                                // Отслеживаем состояние профиля!
-                                if (line.Contains("New profile selected")) lastProfileLoad = i;
-                                if (line.Contains("Leave profile")) lastProfileLeave = i;
-                            }
-
-                            int lastStart = _currentGame == GameType.Ats ? lastStartAts : lastStartEts;
-                            int lastFinish = _currentGame == GameType.Ats ? lastFinishAts : lastFinishEts;
-                            int lastEmpty = _currentGame == GameType.Ats ? lastEmptyAts : lastEmptyEts;
-
-                            bool awaitingTbUpload = lastDeliveredIdx >= 0
-                                && lastDeliveredIdx >= lastStart
-                                && lastUploadedIdx < lastDeliveredIdx
-                                && lastExitGameIdx < lastDeliveredIdx;
+                            bool isRecordingBroken = log.Error > log.Connected;
+                            string tbState = LocalizeStatus(isRecordingBroken ? "TB_OFFLINE_NET" : "TB_ONLINE");
+                            Brush tbColor = isRecordingBroken ? Brushes.Red : OnlineBrush;
+                            bool awaitingTbUpload = log.WasDelivered && log.Finish >= 0
+                                && log.Finish >= log.Start
+                                && log.Uploaded < log.Finish
+                                && log.Exit < log.Finish;
                             _awaitingTbUpload = _isTbRunning && awaitingTbUpload;
 
-                            if (lastTbConnectedIdx > Math.Max(lastTbErrorIdx, lastDisconnectIdx))
-                            {
-                                isRecordingBroken = false;
-                                if (tbState != LocalizeStatus("TB_OFFLINE_NET"))
-                                {
-                                    tbState = LocalizeStatus("TB_ONLINE");
-                                    tbColor = new SolidColorBrush(Color.FromRgb(82, 193, 79));
-                                }
-                            }
-
-                            bool isNormalDisconnect = (lastExitGameIdx >= 0 && lastExitGameIdx >= lastDisconnectIdx)
-                                || (lastProfileLeave >= 0 && lastProfileLeave >= lastDisconnectIdx)
-                                || (lastProfileLeave >= 0 && lastProfileLeave > lastProfileLoad)
-                                || (lastExitGameIdx >= 0 && lastExitGameIdx > lastTbConnectedIdx)
+                            bool isNormalDisconnect = (log.Exit >= 0 && log.Exit >= log.Disconnect)
+                                || (log.ProfileLeave >= 0 && log.ProfileLeave >= log.Disconnect)
+                                || (log.ProfileLeave >= 0 && log.ProfileLeave > log.ProfileLoad)
+                                || (log.Exit >= 0 && log.Exit > log.Connected)
                                 || _forceProfileUnloaded
                                 || !isProfileLoaded
                                 || !isGameOnline
                                 || !isGameRunning;
 
-                            if (!isRecordingBroken && !isNormalDisconnect && lastDisconnectIdx > Math.Max(lastTelemetryActivityIdx, lastTbConnectedIdx))
+                            if (!isRecordingBroken && !isNormalDisconnect && log.Disconnect > Math.Max(log.Activity, log.Connected))
                             {
                                 isRecordingBroken = true;
                                 tbState = LocalizeStatus("TB_ERROR");
                                 tbColor = Brushes.Red;
                             }
 
-                            if (!isRecordingBroken && !isNormalDisconnect && lastDeliveryNotStartedIdx > Math.Max(lastTelemetryActivityIdx, lastTbConnectedIdx))
+                            if (!isRecordingBroken && !isNormalDisconnect && log.NotStarted > Math.Max(log.Activity, log.Connected))
                             {
                                 isRecordingBroken = true;
                                 tbState = LocalizeStatus("TB_ERROR");
                                 tbColor = Brushes.Red;
                             }
 
-                            if (lastDeliveredIdx >= 0)
+                            if (log.Finish >= 0)
                             {
-                                if (_lastDeliveredLogIndex == -1 || lastDeliveredIdx < _lastDeliveredLogIndex)
+                                if (_lastDeliveredLogIndex == -1 || log.Finish < _lastDeliveredLogIndex)
                                 {
-                                    _lastDeliveredLogIndex = lastDeliveredIdx;
+                                    _lastDeliveredLogIndex = log.Finish;
                                 }
-                                else if (lastDeliveredIdx > _lastDeliveredLogIndex)
+                                else if (log.Finish > _lastDeliveredLogIndex)
                                 {
-                                    if (wasDelivered)
+                                    if (log.WasDelivered)
                                     {
                                         _deliveredFromLogUntil = DateTime.Now.AddSeconds(10);
                                     }
@@ -2519,28 +2411,28 @@ namespace ETSOverlay
                                         _lastDeliveredTimestamp = DateTime.MinValue;
                                         CurrentLastDeliveredJobId = "";
                                     }
-                                    _lastDeliveredLogIndex = lastDeliveredIdx;
+                                    _lastDeliveredLogIndex = log.Finish;
                                 }
                             }
 
-                            if (!isRecordingBroken && !_awaitingTbUpload && lastDeliveredIdx >= 0 && lastDeliveredIdx > Math.Max(lastDecryptOkIdx, lastUploadedIdx)
-                                && lastDeliveredIdx >= lastStart && lastDeliveredIdx >= lastProfileLoad)
+                            if (!isRecordingBroken && !_awaitingTbUpload && log.WasDelivered && log.Finish >= 0 && log.Finish > Math.Max(log.Decrypted, log.Uploaded)
+                                && log.Finish >= log.Start && log.Finish >= log.ProfileLoad)
                             {
                                 isRecordingBroken = true;
                                 tbState = LocalizeStatus("TB_ERROR");
                                 tbColor = Brushes.Red;
                             }
 
-                            if (!isRecordingBroken && !_awaitingTbUpload && lastFoundFilesIdx > lastDeliveredIdx && lastDeliveredIdx >= 0 && lastDeliveredIdx >= lastStart)
+                            if (!isRecordingBroken && !_awaitingTbUpload && log.WasDelivered && log.FoundFiles > log.Finish && log.Finish >= 0 && log.Finish >= log.Start)
                             {
                                 isRecordingBroken = true;
                                 tbState = LocalizeStatus("TB_ERROR");
                                 tbColor = Brushes.Red;
                             }
 
-                            if (!isRecordingBroken && lastExitGameIdx > lastDeliveredIdx && lastDeliveredIdx >= 0 && lastDeliveredIdx >= lastStart
-                                && lastUploadedIdx < lastDeliveredIdx && lastDecryptOkIdx < lastDeliveredIdx
-                                && disconnectsAfterDelivery >= 2)
+                            if (!isRecordingBroken && log.WasDelivered && log.Exit > log.Finish && log.Finish >= 0 && log.Finish >= log.Start
+                                && log.Uploaded < log.Finish && log.Decrypted < log.Finish
+                                && log.DisconnectsAfterDelivery >= 2)
                             {
                                 isRecordingBroken = true;
                                 tbState = LocalizeStatus("TB_ERROR");
@@ -2549,18 +2441,18 @@ namespace ETSOverlay
 
                             _isRecordingBroken = isRecordingBroken;
 
-                            if (!_isRecordingBroken && kmLostWarning)
+                            if (!_isRecordingBroken && log.KmLost)
                             {
                                 tbState = LocalizeStatus("TB_KM_LOST");
                                 tbColor = Brushes.Orange;
                             }
 
                             // Вычисляем, есть ли сейчас работа по версии Тракбука
-                            int maxEnd = Math.Max(lastFinish, lastEmpty);
-                            maxEnd = Math.Max(maxEnd, lastProfileLeave);
-                            maxEnd = Math.Max(maxEnd, lastProfileLoad); // Если загрузили профиль и не было старта
+                            int maxEnd = Math.Max(log.Finish, log.Empty);
+                            maxEnd = Math.Max(maxEnd, log.ProfileLeave);
+                            maxEnd = Math.Max(maxEnd, log.ProfileLoad); // Если загрузили профиль и не было старта
 
-                            bool tbSaysNoJob = (maxEnd > lastStart) || (lastStart == -1);
+                            bool tbSaysNoJob = maxEnd > log.Start;
                             _tbSaysNoJob = tbSaysNoJob;
 
                             // Триггерим снимок фантомных данных, если ТБ перешел в статус "без заказа"
@@ -2573,53 +2465,21 @@ namespace ETSOverlay
 
                             // Если последним действием был ВЫХОД из профиля, жестко глушим заказ
                             bool prevForceUnloaded = _forceProfileUnloaded;
-                            _forceProfileUnloaded = (lastProfileLeave > lastProfileLoad);
+                            _forceProfileUnloaded = (log.ProfileLeave > log.ProfileLoad);
                             if (prevForceUnloaded && !_forceProfileUnloaded) _desyncGracePeriod = 20;
 
-                            bool logSaysActive = (lastStart > maxEnd);
+                            bool logSaysActive = (log.Start > maxEnd);
                             if (_forceProfileUnloaded) logSaysActive = false;
                             _tbLogSaysActive = logSaysActive;
 
-                            if (!string.IsNullOrWhiteSpace(latestDeliveryIdEts)) _tbJobIdEts = latestDeliveryIdEts;
-                            if (!string.IsNullOrWhiteSpace(latestDeliveryIdAts)) _tbJobIdAts = latestDeliveryIdAts;
-
-                            if (_currentGame == GameType.Ats && !string.IsNullOrWhiteSpace(latestDeliveryIdAts))
-                            {
-                                CurrentTbJobId = latestDeliveryIdAts;
-                            }
-                            else if (_currentGame == GameType.Ets && !string.IsNullOrWhiteSpace(latestDeliveryIdEts))
-                            {
-                                CurrentTbJobId = latestDeliveryIdEts;
-                            }
+                            if (logSaysActive && log.DeliveryId != null) CurrentTbJobId = log.DeliveryId;
 
                             // The TrucksBook id is linked to the delivery record in Telemetry_Data
                             // (LinkCurrentIdentity). The record keeps its key, so a change of the id
                             // source cannot split one delivery into two records.
 
-                            _tbHasActiveJob = logSaysActive && !string.IsNullOrWhiteSpace(CurrentTbJobId);
+                            _tbHasActiveJob = logSaysActive && !string.IsNullOrWhiteSpace(log.DeliveryId);
                             _awaitingTbResponse = _isTbRunning && !_tbHasActiveJob && !_tbSaysNoJob && !_forceProfileUnloaded;
-
-                            if (_tbSaysNoJob && !_telHasJobInfo)
-                            {
-                                _isRecordingBroken = false;
-                                tbState = LocalizeStatus("TB_ONLINE");
-                                tbColor = new SolidColorBrush(Color.FromRgb(82, 193, 79));
-                            }
-
-                            if (_tbHasActiveJob)
-                            {
-                                if (!_isRecordingBroken)
-                                {
-                                    tbState = LocalizeStatus("TB_ONLINE");
-                                    tbColor = new SolidColorBrush(Color.FromRgb(82, 193, 79));
-                                }
-                            }
-                            else if (_tbHasActiveJob && !logSaysActive && _deliveredFromLogUntil <= DateTime.Now)
-                            {
-                                tbState = LocalizeStatus("TB_NOT_RECORDING");
-                                tbColor = Brushes.Red;
-                                _isRecordingBroken = true;
-                            }
 
                             if (_tbHasActiveJob && _isGhostData)
                             {
@@ -2682,16 +2542,13 @@ namespace ETSOverlay
                             TbStatus.Text = tbState;
                             TbStatus.Foreground = tbColor;
                         }
+                        else ResetTrucksBookStatus();
                     }
-                    else
-                    {
-                        WriteLog($"TB log not found: {logFilePath}");
-                        TbStatus.Text = LocalizeStatus("TB_OFFLINE");
-                        TbStatus.Foreground = Brushes.Red;
-                    }
+                    else ResetTrucksBookStatus();
                 }
                 catch (Exception ex)
                 {
+                    ResetTrucksBookStatus();
                     WriteLog($"Error reading TB log: {ex.Message}");
                 }
             }
@@ -2721,11 +2578,12 @@ namespace ETSOverlay
             if (!_isTbRunning && _telHasActiveJob) UpdateStatusUI(LocalizeStatus("TB_CLOSED_NO_REC"), Brushes.Red, false);
             else if (_isRecordingBroken && _telHasActiveJob) UpdateStatusUI(LocalizeStatus("NOT_RECORDING"), Brushes.Red, false);
             else if (!isGameOnline) UpdateStatusUI(uiLanguage == "uk" ? "Очікування гри..." : "Wait for game...", new SolidColorBrush(Color.FromRgb(160, 160, 160)), false);
-            else if (_awaitingTbResponse || _forceProfileUnloaded || !isProfileLoaded || !_hasEnteredCabin) UpdateStatusUI(LocalizeStatus("PROFILE_MENU"), Brushes.Orange, false);
+            else if (_forceProfileUnloaded || !isProfileLoaded || !_hasEnteredCabin) UpdateStatusUI(LocalizeStatus("PROFILE_MENU"), Brushes.Orange, false);
+            else if (_awaitingTbResponse && (_telHasJobInfo || _telHasActiveJob)) UpdateStatusUI(LocalizeStatus("WAIT_TB"), Brushes.Orange, false);
             else if (isDelivering && _cargoWasLoaded && !_isTrailerAttached && _lastNavDistWithTrailer > 1000) UpdateStatusUI(LocalizeStatus("TRAILER_DETACHED"), Brushes.Red, false);
             else if (_isDesync) UpdateStatusUI(uiLanguage == "uk" ? "Гра ≠ TB" : "Game ≠ TB", Brushes.Red, false);
             else if (_isRecordingBroken && _telHasJobInfo) UpdateStatusUI(LocalizeStatus("TB_ERROR_CHECK"), Brushes.Red, false);
-            else if (isProfileLoaded && _hasEnteredCabin && (_deliveredIndicatorUntil > DateTime.Now || _deliveredFromLogUntil > DateTime.Now) && isPaused && !_telHasActiveJob) UpdateStatusUI(LocalizeStatus("DELIVERED"), new SolidColorBrush(Color.FromRgb(82, 193, 79)), false);
+            else if (isProfileLoaded && _hasEnteredCabin && (_deliveredIndicatorUntil > DateTime.Now || _deliveredFromLogUntil > DateTime.Now) && isPaused && !_telHasActiveJob) UpdateStatusUI(LocalizeStatus("DELIVERED"), OnlineBrush, false);
             else if (_telHasActiveJob && !_tbHasActiveJob && _tbSaysNoJob) UpdateStatusUI(LocalizeStatus("KM_NOT_REC"), Brushes.Red, false);
             else if (_orderPaused && !isDelivering && !string.IsNullOrWhiteSpace(CurrentLastJobId)) UpdateStatusUI(LocalizeStatus("ORDER_PAUSED"), Brushes.Orange, false);
             else if (!isDelivering) UpdateStatusUI(LocalizeStatus("FREE_ROAM"), Brushes.White, false);
@@ -2736,12 +2594,12 @@ namespace ETSOverlay
                     if (_cargoWasLoaded && !_isTrailerAttached && _lastNavDistWithTrailer > 0 && _lastNavDistWithTrailer <= 1000)
                         UpdateStatusUI(uiLanguage == "uk" ? "Здаємо вантаж..." : "Delivering...", Brushes.Orange, false);
                     else
-                        UpdateStatusUI(LocalizeStatus("DRIVING_TO_PICKUP"), new SolidColorBrush(Color.FromRgb(122, 197, 205)), false);
+                        UpdateStatusUI(LocalizeStatus("DRIVING_TO_PICKUP"), ActiveGameBrush, false);
                 }
                 else UpdateStatusUI(LocalizeStatus("WAIT_TB"), Brushes.Orange, false);
             }
             else if (isPaused && _telHasActiveJob) UpdateStatusUI(uiLanguage == "uk" ? "ПАУЗА (Меню)" : "PAUSED (Menu)", Brushes.Yellow, false);
-            else if (_tbHasActiveJob) UpdateStatusUI(LocalizeStatus("RECORDING_KM"), new SolidColorBrush(Color.FromRgb(82, 193, 79)), true);
+            else if (_tbHasActiveJob) UpdateStatusUI(LocalizeStatus("RECORDING_KM"), OnlineBrush, true);
             else if (_awaitingTbUpload) UpdateStatusUI(LocalizeStatus("WAIT_TB_UPLOAD"), Brushes.Orange, false);
             else UpdateStatusUI(LocalizeStatus("WAIT_TB"), Brushes.Orange, false);
 
@@ -2802,6 +2660,7 @@ namespace ETSOverlay
             _sessionJobConfirmed = false;
             // Job flags of the next session start from a new base.
             _jobEvents.Reset();
+            _deliveryConfirmation?.Reset();
             _pendingOrderPaused = false;
             _pendingOrderResumed = false;
             // An event from the session that just ended cannot be attributed any more.
@@ -2841,7 +2700,7 @@ namespace ETSOverlay
         {
             _awaitingTelemetryJob = true;
             ResetDeliverySessionTracking();
-            _kmLedgerRecordId = "";
+            BindLedger("", null);
             jobDrivenDistance = 0;
             maxSpeedKmh = 0;
             isRace = false;
@@ -3014,7 +2873,9 @@ namespace ETSOverlay
 
 
         /// <param name="cargoReset">An earlier save from before the cargo was taken was loaded: the record goes back to "to pickup".</param>
-        private void SaveJobState(bool cargoReset = false)
+        private void SaveJobState(bool cargoReset = false) => SaveJobSnapshot(cargoReset, progressOnly: false);
+
+        private void SaveJobSnapshot(bool cargoReset, bool progressOnly)
         {
             if (_awaitingTelemetryJob) return;
 
@@ -3134,7 +2995,10 @@ namespace ETSOverlay
             // Сохраняем отдельный файл заказа в папке игры
             SaveIndividualJobFile(_currentGame, CurrentLastJobId, jobState);
 
-            SaveState();
+            // Keep both copies of every distance sample durable. Movement does not
+            // change global preferences or the other game's delivery records.
+            if (progressOnly) SaveGameState(_currentGame);
+            else SaveState();
         }
         // ==================== DELIVERY IDENTITY AND TRANSITIONS ====================
 
@@ -3423,29 +3287,15 @@ namespace ETSOverlay
             catch (Exception ex) { System.Diagnostics.Debug.WriteLine($"[DELIVERY-DIAG] {ex}"); }
         }
 
-        private string? TryExtractTbJobId(string line)
+        private void ResetTrucksBookStatus()
         {
-            // Формат: "- Delivery exist, continue 1778553643 (roma > roma)"
-            var match = Regex.Match(line, "Delivery exist,\\s*continue\\s+(?<id>\\d+)", RegexOptions.IgnoreCase);
-            if (match.Success) return match.Groups["id"].Value.Trim();
-
-            // Формат: "- Starting delivery 1778553643 (roma > roma)"
-            match = Regex.Match(line, "Starting delivery\\s+(?<id>\\d+)", RegexOptions.IgnoreCase);
-            if (match.Success) return match.Groups["id"].Value.Trim();
-
-            // Формат JSON: "delivery_id": "1778553643"
-            match = Regex.Match(line, "\"delivery_id\"\\s*:\\s*\"(?<id>[^\"]+)\"", RegexOptions.IgnoreCase);
-            if (match.Success) return match.Groups["id"].Value;
-
-            // Формат с : или =
-            match = Regex.Match(line, "delivery_id\\s*[:=]\\s*(?<id>[^\\s]+)", RegexOptions.IgnoreCase);
-            if (match.Success) return match.Groups["id"].Value.Trim();
-
-            // Формат: "File (1778553643) is yours"
-            match = Regex.Match(line, "File\\s*\\((?<id>\\d+)\\)\\s*is\\s*yours", RegexOptions.IgnoreCase);
-            if (match.Success) return match.Groups["id"].Value.Trim();
-
-            return null;
+            _tbHasActiveJob = _tbLogSaysActive = _tbSaysNoJob = false;
+            _forceProfileUnloaded = _awaitingTbUpload = _isDesync = false;
+            _desyncSeconds = 0;
+            _awaitingTbResponse = _isTbRunning;
+            _isRecordingBroken = !_isTbRunning;
+            TbStatus.Text = LocalizeStatus(_isTbRunning ? "TB_ONLINE" : "TB_OFFLINE");
+            TbStatus.Foreground = _isTbRunning ? OnlineBrush : Brushes.Red;
         }
 
         private bool GetTbActiveJobFromFolders(out string? jobId, out (string jobId, DateTime lastWriteTime)? deliveredInfo)
@@ -3456,7 +3306,7 @@ namespace ETSOverlay
             {
                 if (Directory.Exists(deliveriesFolderPath))
                 {
-                    var file = Directory.GetFiles(deliveriesFolderPath, "*", SearchOption.TopDirectoryOnly)
+                    var file = Directory.EnumerateFiles(deliveriesFolderPath, "*", SearchOption.TopDirectoryOnly)
                         .Select(Path.GetFileName)
                         .FirstOrDefault(name => !string.IsNullOrWhiteSpace(name));
 
@@ -3469,7 +3319,7 @@ namespace ETSOverlay
 
                 if (Directory.Exists(deliveredFolderPath))
                 {
-                    var deliveredFile = Directory.GetFiles(deliveredFolderPath, "*", SearchOption.TopDirectoryOnly)
+                    var deliveredFile = Directory.EnumerateFiles(deliveredFolderPath, "*", SearchOption.TopDirectoryOnly)
                         .Select(path => new FileInfo(path))
                         .OrderByDescending(info => info.LastWriteTimeUtc)
                         .FirstOrDefault();
@@ -3806,8 +3656,25 @@ namespace ETSOverlay
             }
         }
 
+        private DispatcherTimer? _opacitySaveTimer;
+
+        private void ScheduleOpacitySave()
+        {
+            // Dragging a slider must not serialize both games for every pointer movement.
+            if (_opacitySaveTimer == null)
+            {
+                _opacitySaveTimer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(250) };
+                _opacitySaveTimer.Tick += (_, _) => SaveState();
+            }
+            _opacitySaveTimer.Stop();
+            _opacitySaveTimer.Start();
+            ScheduleCloudSyncUpload();
+        }
+
         private void SaveState()
         {
+            // Any immediate save, including shutdown, already contains the latest slider values.
+            _opacitySaveTimer?.Stop();
             try
             {
                 var state = GetCurrentAppState();
@@ -3903,6 +3770,16 @@ namespace ETSOverlay
             UpdateSpeedWarningText();
         }
 
+        private void UpdateWaitingStatus(bool running)
+        {
+            GameStatus.Text = LocalizeStatus(!running ? "GAME_OFFLINE" : _sdkWasConnected ? "SDK_LOST" : "GAME_START");
+            GameStatus.Foreground = running ? Brushes.Orange : Brushes.Gray;
+            string message = running
+                ? (uiLanguage == "uk" ? "Очікування SDK..." : "Waiting for SDK...")
+                : (uiLanguage == "uk" ? "Очікування гри..." : "Wait for game...");
+            UpdateStatusUI(message, GameStatus.Foreground, false);
+        }
+
         private void ResetDisplay(bool clearJobState = true)
         {
             // Runtime counters below are only a blank offline display. Never persist
@@ -3939,9 +3816,7 @@ namespace ETSOverlay
             isDelivering = false; 
             isPaused = false; 
             isProfileLoaded = false;
-            GameStatus.Text = LocalizeStatus("GAME_OFFLINE"); 
-            GameStatus.Foreground = Brushes.Gray;
-            UpdateStatusUI(uiLanguage == "uk" ? "Очікування гри..." : "Wait for game...", Brushes.Gray, false);
+            UpdateWaitingStatus(isEtsRunning || isAtsRunning);
             UpdateSimDisplay();
 
             _lastTickOdometer = -1; _odo.Break();
@@ -3980,7 +3855,7 @@ namespace ETSOverlay
                     else
                     {
                         DeliveryType.Text = uiLanguage == "uk" ? "РЕАЛ" : "REAL";
-                        DeliveryType.Foreground = new SolidColorBrush(Color.FromRgb(82, 193, 79));
+                        DeliveryType.Foreground = OnlineBrush;
                     }
                 }
                 else
@@ -4053,118 +3928,91 @@ namespace ETSOverlay
             _settingsWindow.Activate();
         }
 
-        private void AnimateElementVisibility(FrameworkElement element, bool shouldBeVisible, bool animate, Thickness targetMargin, bool useDynamicMargin = false)
+        private readonly Dictionary<FrameworkElement, DoubleAnimation> _sectionTransitions = new();
+
+        private void AnimateElementVisibility(FrameworkElement element, bool show, bool animate,
+            Thickness targetMargin, bool useDynamicMargin = false)
         {
-            if (shouldBeVisible)
+            // Capture the rendered state before replacing clocks, including mid-transition reversals.
+            bool hidden = element.Visibility == Visibility.Collapsed;
+            double height = hidden ? 0 : element.ActualHeight;
+            double opacity = hidden ? 0 : element.Opacity;
+            Thickness margin = hidden ? new Thickness(0) : element.Margin;
+            bool interrupted = _sectionTransitions.Remove(element);
+            element.BeginAnimation(HeightProperty, null);
+            element.BeginAnimation(MarginProperty, null);
+            element.BeginAnimation(OpacityProperty, null);
+            element.Height = double.NaN;
+            element.Opacity = show ? 1 : 0;
+            element.ClipToBounds = false;
+            if (useDynamicMargin) element.SetResourceReference(MarginProperty, "CardMargin");
+            else element.Margin = targetMargin;
+
+            if (!animate || (hidden && !show))
             {
-                if (element.Visibility != Visibility.Visible)
-                {
-                    element.Opacity = 0;
-                    element.Visibility = Visibility.Visible;
-                    if (animate)
-                    {
-                        element.Height = double.NaN;
-                        double availableWidth = CollapsibleSection.ActualWidth > 0 ? CollapsibleSection.ActualWidth : double.PositiveInfinity;
-                        element.Measure(new Size(availableWidth, double.PositiveInfinity));
-                        double targetHeight = element.DesiredSize.Height - element.Margin.Top - element.Margin.Bottom;
-                        if (targetHeight < 0) targetHeight = 0;
-                        
-                        element.Height = 0;
-                        
-                        element.ClipToBounds = true;
-
-                        var marginAnim = new ThicknessAnimation(new Thickness(0), targetMargin, TimeSpan.FromSeconds(0.3)) { EasingFunction = new CubicEase { EasingMode = EasingMode.EaseInOut } };
-                        var grow = new DoubleAnimation(0, targetHeight, TimeSpan.FromSeconds(0.3)) { EasingFunction = new CubicEase { EasingMode = EasingMode.EaseInOut } };
-                        var fadeIn = new DoubleAnimation(0, 1, TimeSpan.FromSeconds(0.3));
-
-                        grow.Completed += (s, e) => {
-                            element.BeginAnimation(HeightProperty, null);
-                            element.BeginAnimation(MarginProperty, null);
-                            element.Height = double.NaN;
-                            element.ClipToBounds = false;
-                            if (useDynamicMargin)
-                                element.SetResourceReference(MarginProperty, "CardMargin");
-                            else
-                                element.Margin = targetMargin;
-                        };
-
-                        element.BeginAnimation(MarginProperty, marginAnim);
-                        element.BeginAnimation(HeightProperty, grow);
-                        element.BeginAnimation(OpacityProperty, fadeIn);
-                    }
-                    else
-                    {
-                        element.BeginAnimation(HeightProperty, null);
-                        element.BeginAnimation(OpacityProperty, null);
-                        element.BeginAnimation(MarginProperty, null);
-                        element.Opacity = 1;
-                        element.Height = double.NaN;
-                        if (useDynamicMargin)
-                            element.SetResourceReference(MarginProperty, "CardMargin");
-                        else
-                            element.Margin = targetMargin;
-                    }
-                }
-                else
-                {
-                    // Already visible, just update margin if needed
-                    if (animate)
-                    {
-                        var marginAnim = new ThicknessAnimation(element.Margin, targetMargin, TimeSpan.FromSeconds(0.3)) { EasingFunction = new CubicEase { EasingMode = EasingMode.EaseInOut } };
-                        marginAnim.Completed += (s, e) => {
-                            element.BeginAnimation(MarginProperty, null);
-                            if (useDynamicMargin)
-                                element.SetResourceReference(MarginProperty, "CardMargin");
-                            else
-                                element.Margin = targetMargin;
-                        };
-                        element.BeginAnimation(MarginProperty, marginAnim);
-                    }
-                    else
-                    {
-                        element.BeginAnimation(MarginProperty, null);
-                        if (useDynamicMargin)
-                            element.SetResourceReference(MarginProperty, "CardMargin");
-                        else
-                            element.Margin = targetMargin;
-                    }
-                }
+                element.Visibility = show ? Visibility.Visible : Visibility.Collapsed;
+                return;
             }
-            else
+
+            element.Visibility = Visibility.Visible;
+            var duration = TimeSpan.FromMilliseconds(280);
+            var ease = new CubicEase { EasingMode = EasingMode.EaseInOut };
+            var endMargin = show ? targetMargin : new Thickness(0);
+            if (margin != endMargin)
+                element.BeginAnimation(MarginProperty, new ThicknessAnimation(margin, endMargin, duration)
+                    { EasingFunction = ease, FillBehavior = FillBehavior.Stop });
+
+            if (show && !hidden && !interrupted) return;
+            double targetHeight = 0;
+            if (show)
             {
-                if (element.Visibility == Visibility.Visible)
-                {
-                    if (animate)
-                    {
-                        element.ClipToBounds = true;
-                        
-                        double currentHeight = element.ActualHeight;
-                        var shrink = new DoubleAnimation(currentHeight, 0, TimeSpan.FromSeconds(0.3)) { EasingFunction = new CubicEase { EasingMode = EasingMode.EaseInOut } };
-                        var marginAnim = new ThicknessAnimation(element.Margin, new Thickness(0), TimeSpan.FromSeconds(0.3)) { EasingFunction = new CubicEase { EasingMode = EasingMode.EaseInOut } };
-                        var fadeOut = new DoubleAnimation(1, 0, TimeSpan.FromSeconds(0.2));
-
-                        shrink.Completed += (s, e) => {
-                            element.BeginAnimation(HeightProperty, null);
-                            element.BeginAnimation(MarginProperty, null);
-                            element.Visibility = Visibility.Collapsed;
-                            element.Height = double.NaN;
-                            element.ClipToBounds = false;
-                        };
-
-                        element.BeginAnimation(MarginProperty, marginAnim);
-                        element.BeginAnimation(HeightProperty, shrink);
-                        element.BeginAnimation(OpacityProperty, fadeOut);
-                    }
-                    else
-                    {
-                        element.BeginAnimation(HeightProperty, null);
-                        element.BeginAnimation(OpacityProperty, null);
-                        element.BeginAnimation(MarginProperty, null);
-                        element.Visibility = Visibility.Collapsed;
-                        element.Height = double.NaN;
-                    }
-                }
+                double width = element.ActualWidth > 0 ? element.ActualWidth : CollapsibleSection.ActualWidth;
+                element.Measure(new Size(width > 0 ? width : double.PositiveInfinity, double.PositiveInfinity));
+                targetHeight = Math.Max(0, element.DesiredSize.Height - element.Margin.Top - element.Margin.Bottom);
             }
+            element.ClipToBounds = true;
+            var resize = new DoubleAnimation(height, targetHeight, duration) { EasingFunction = ease };
+            _sectionTransitions[element] = resize;
+            resize.Completed += (_, _) =>
+            {
+                if (!_sectionTransitions.TryGetValue(element, out var current) || current != resize) return;
+                _sectionTransitions.Remove(element);
+                if (!show) element.Visibility = Visibility.Collapsed;
+                element.BeginAnimation(HeightProperty, null);
+                element.BeginAnimation(OpacityProperty, null);
+                element.BeginAnimation(MarginProperty, null);
+                element.ClipToBounds = false;
+            };
+            element.BeginAnimation(OpacityProperty, new DoubleAnimation(opacity, show ? 1 : 0, duration)
+                { EasingFunction = ease });
+            element.BeginAnimation(HeightProperty, resize);
+        }
+
+        private void ApplySectionVisibility(bool animate)
+        {
+            bool custom = _uiMode == "custom";
+            bool expanded = _uiMode != "minimal" && (!custom || _showDistance || _showRoute || _showBottomInfo);
+            if (_isIdle && _uiMode == "full") expanded = false;
+            var spacing = new Thickness(0, 0, 0, 6);
+            if (expanded)
+            {
+                bool animateCards = animate && CollapsibleSection.Visibility == Visibility.Visible
+                    && !_sectionTransitions.ContainsKey(CollapsibleSection);
+                bool bottom = !custom || _showBottomInfo;
+                bool route = !custom || _showRoute;
+                var cardMargin = (Thickness)(TryFindResource("CardMargin") ?? spacing);
+                AnimateElementVisibility(GameCardsGrid, !custom || _showDistance, animateCards,
+                    route || bottom ? spacing : default);
+                AnimateElementVisibility(RouteCard, route, animateCards, bottom ? cardMargin : default, bottom);
+                AnimateElementVisibility(BottomInfoGrid, bottom, animateCards, default);
+            }
+            AnimateElementVisibility(CollapsibleSection, expanded, animate, new Thickness(0, 6, 0, 0));
+        }
+
+        private void SyncHud(HudWindow hud)
+        {
+            hud.UpdateData(StatusValue.Text, StatusValue.Foreground, DistanceInfo.Text,
+                SpeedValue.Text, SpeedValue.Foreground, MaxSpeedValue.Text, DeliveryType.Text, DeliveryType.Foreground);
         }
 
         private void ApplyUIMode(bool animate = true)
@@ -4190,6 +4038,15 @@ namespace ETSOverlay
                 if (_hudWindow == null)
                 {
                     _hudWindow = new HudWindow(this);
+                    void BindLabel(TextBlock target, TextBlock source, string format) =>
+                        target.SetBinding(TextBlock.TextProperty, new System.Windows.Data.Binding(nameof(TextBlock.Text))
+                        {
+                            Source = source, Mode = System.Windows.Data.BindingMode.OneWay, StringFormat = format
+                        });
+                    BindLabel(_hudWindow.SpeedUnit, SpeedUnit, "{0}");
+                    BindLabel(_hudWindow.MaxUnit, MaxUnit, "{0}");
+                    BindLabel(_hudWindow.SpeedLabel, SpeedHeader, "{0}: ");
+                    BindLabel(_hudWindow.MaxSpeedLabel, MaxHeader, "{0}: ");
                     _hudWindow.UserMoved += CommitHudPosition;
                     _hudWindow.SetTrayCommandText(GetTrayCommandText());
                     _hudWindow.StateChanged += (s, e) =>
@@ -4214,40 +4071,31 @@ namespace ETSOverlay
                     };
                     
                     _hudSyncTimer = new System.Windows.Threading.DispatcherTimer { Interval = TimeSpan.FromMilliseconds(100) };
-                    _hudSyncTimer.Tick += (s, e) => 
+                    _hudSyncTimer.Tick += (_, _) =>
                     {
-                        if (_hudWindow != null && _hudWindow.IsVisible)
-                        {
-                            _hudWindow.UpdateData(
-                                StatusValue.Text, StatusValue.Foreground,
-                                DistanceInfo.Text,
-                                SpeedValue.Text, SpeedValue.Foreground,
-                                MaxSpeedValue.Text,
-                                DeliveryType.Text, DeliveryType.Foreground
-                            );
-                            if (_hudWindow.SpeedLabel != null && SpeedHeader != null) _hudWindow.SpeedLabel.Text = SpeedHeader.Text + ": ";
-                            if (_hudWindow.MaxSpeedLabel != null && MaxHeader != null) _hudWindow.MaxSpeedLabel.Text = MaxHeader.Text + ": ";
-                            if (_hudWindow.SpeedUnit != null && SpeedUnit != null) _hudWindow.SpeedUnit.Text = SpeedUnit.Text;
-                            if (_hudWindow.MaxUnit != null && MaxUnit != null) _hudWindow.MaxUnit.Text = MaxUnit.Text;
-                        }
+                        if (_hudWindow.IsVisible) SyncHud(_hudWindow);
                     };
                 }
-                
+
+                _hudWindow.SuppressAnimations = true;
+                SyncHud(_hudWindow);
                 _hudWindow.SetScale(BASE_SCALE * (_uiScale / 100.0));
                 _hudWindow.UpdatePinIcon(Topmost);
                 // Placed while fully transparent: the first visible frame is already at the saved
                 // position (no flash at a default spot, no jump).
-                ShowHudAtSavedPosition();
+                double hudStart = _hudWindow.IsVisible ? _hudWindow.Opacity : 0;
+                if (!_hudWindow.IsVisible) ShowHudAtSavedPosition();
                 _hudSyncTimer?.Start();
 
                 ApplyDualLayerOpacity();
                 if (animate)
                 {
-                    _hudWindow.BeginAnimation(Window.OpacityProperty, new DoubleAnimation(0.0, 1.0, TimeSpan.FromSeconds(0.3)));
+                    _hudWindow.BeginAnimation(Window.OpacityProperty, new DoubleAnimation(hudStart, 1.0, TimeSpan.FromSeconds(0.3)));
 
                     var fadeOut = new DoubleAnimation(0.0, TimeSpan.FromSeconds(0.3));
                     fadeOut.Completed += (s, ev) => 
                     {
+                        if (!_isHiddenByHud || _hiddenInTray) return;
                         this.Hide();
                         this.BeginAnimation(Window.OpacityProperty, null);
                         this.Opacity = 1.0;
@@ -4267,11 +4115,9 @@ namespace ETSOverlay
             {
                 if (_isHiddenByHud)
                 {
-                    if (animate)
-                    {
-                        this.Opacity = 0;
-                        this.BeginAnimation(Window.OpacityProperty, null);
-                    }
+                    double startOpacity = animate ? (IsVisible ? Opacity : 0) : 1;
+                    BeginAnimation(Window.OpacityProperty, null);
+                    Opacity = startOpacity;
                     if (!_hiddenInTray)
                     {
                         this.Show();
@@ -4290,6 +4136,7 @@ namespace ETSOverlay
                         var fadeOut = new DoubleAnimation(0.0, TimeSpan.FromSeconds(0.3));
                         fadeOut.Completed += (s, ev) => 
                         {
+                            if (_isHiddenByHud || _hiddenInTray) return;
                             _hudWindow.Hide();
                             _hudWindow.BeginAnimation(Window.OpacityProperty, null);
                             _hudWindow.Opacity = 1.0;
@@ -4299,133 +4146,13 @@ namespace ETSOverlay
                     }
                     else
                     {
+                        _hudWindow.BeginAnimation(OpacityProperty, null);
                         _hudWindow.Hide();
                     }
                 }
             }
 
-            bool isEffectivelyMinimal = _uiMode == "minimal" || (_uiMode == "custom" && !_showDistance && !_showRoute && !_showBottomInfo);
-            if (isEffectivelyMinimal)
-            {
-                if (animate && CollapsibleSection.Visibility != Visibility.Collapsed)
-                {
-                    var fadeOut = new DoubleAnimation(1, 0, TimeSpan.FromSeconds(0.2));
-                    var currentHeight = CollapsibleSection.ActualHeight;
-                    CollapsibleSection.Height = currentHeight;
-                    CollapsibleSection.Height = currentHeight;
-                    var shrink = new DoubleAnimation(currentHeight, 0, TimeSpan.FromSeconds(0.3)) { EasingFunction = new CubicEase { EasingMode = EasingMode.EaseInOut } };
-
-                    shrink.Completed += (s, ev) => 
-                    {
-                        CollapsibleSection.BeginAnimation(HeightProperty, null);
-                        CollapsibleSectionBgs.BeginAnimation(HeightProperty, null);
-                        CollapsibleSection.Visibility = Visibility.Collapsed;
-                        CollapsibleSection.Height = double.NaN; if (CollapsibleSectionBgs != null) CollapsibleSectionBgs.Height = double.NaN;
-                        CollapsibleSection.Height = double.NaN; if (CollapsibleSectionBgs != null) CollapsibleSectionBgs.Height = double.NaN;
-                    };
-
-                    CollapsibleSection.BeginAnimation(OpacityProperty, fadeOut);
-                    CollapsibleSectionBgs.BeginAnimation(OpacityProperty, fadeOut);
-                    CollapsibleSection.BeginAnimation(HeightProperty, shrink);
-                    CollapsibleSectionBgs.BeginAnimation(HeightProperty, shrink);
-                }
-                else
-                {
-                    CollapsibleSection.BeginAnimation(OpacityProperty, null);
-                    CollapsibleSectionBgs.BeginAnimation(OpacityProperty, null);
-                    CollapsibleSection.BeginAnimation(HeightProperty, null);
-                    CollapsibleSectionBgs.BeginAnimation(HeightProperty, null);
-                    CollapsibleSection.Opacity = 0;
-                    CollapsibleSection.Visibility = Visibility.Collapsed;
-                    CollapsibleSection.Height = double.NaN; if (CollapsibleSectionBgs != null) CollapsibleSectionBgs.Height = double.NaN;
-                    CollapsibleSection.Height = double.NaN; if (CollapsibleSectionBgs != null) CollapsibleSectionBgs.Height = double.NaN;
-                }
-            }
-            else
-            {
-                bool wasCollapsed = CollapsibleSection.Visibility == Visibility.Collapsed;
-                double startingHeight = wasCollapsed ? 0 : CollapsibleSection.ActualHeight;
-                
-                CollapsibleSection.Visibility = Visibility.Visible;
-                
-                if (_uiMode == "custom")
-                {
-                    bool anim = animate && !wasCollapsed;
-                    
-                    Thickness gameCardsMargin = (_showRoute || _showBottomInfo) ? new Thickness(0, 0, 0, 6) : new Thickness(0);
-                    AnimateElementVisibility(GameCardsGrid, _showDistance, anim, gameCardsMargin, false);
-                    
-                    Thickness routeMargin = _showBottomInfo ? (Thickness)(Application.Current.TryFindResource("CardMargin") ?? new Thickness(0, 0, 0, 6)) : new Thickness(0);
-                    AnimateElementVisibility(RouteCard, _showRoute, anim, routeMargin, _showBottomInfo);
-                    
-                    AnimateElementVisibility(BottomInfoGrid, _showBottomInfo, anim, new Thickness(0), false);
-                }
-                else
-                {
-                    bool anim = animate && !wasCollapsed;
-                    
-                    Thickness gameCardsMargin = new Thickness(0, 0, 0, 6);
-                    AnimateElementVisibility(GameCardsGrid, true, anim, gameCardsMargin, false);
-
-                    Thickness routeMargin = (Thickness)(Application.Current.TryFindResource("CardMargin") ?? new Thickness(0, 0, 0, 6));
-                    AnimateElementVisibility(RouteCard, true, anim, routeMargin, true);
-
-                    AnimateElementVisibility(BottomInfoGrid, true, anim, new Thickness(0), false);
-                }
-                
-                if (animate)
-                {
-                    if (wasCollapsed)
-                    {
-                        CollapsibleSection.Height = double.NaN; if (CollapsibleSectionBgs != null) CollapsibleSectionBgs.Height = double.NaN;
-                        CollapsibleSection.Height = double.NaN; if (CollapsibleSectionBgs != null) CollapsibleSectionBgs.Height = double.NaN;
-                        double availableWidth = this.ActualWidth > 0 ? this.ActualWidth : double.PositiveInfinity;
-                        CollapsibleSection.Measure(new Size(availableWidth, double.PositiveInfinity));
-                        double targetHeight = CollapsibleSection.DesiredSize.Height - CollapsibleSection.Margin.Top - CollapsibleSection.Margin.Bottom;
-                        if (targetHeight < 0) targetHeight = 0;
-
-                        CollapsibleSection.Height = 0;
-                        CollapsibleSection.Height = 0;
-                        CollapsibleSection.Opacity = 0;
-
-                        var fadeIn = new DoubleAnimation(1, TimeSpan.FromSeconds(0.3)) { BeginTime = TimeSpan.FromSeconds(0.1) };
-                        var grow = new DoubleAnimation(0, targetHeight, TimeSpan.FromSeconds(0.3)) { EasingFunction = new CubicEase { EasingMode = EasingMode.EaseInOut } };
-
-                        grow.Completed += (s, ev) => 
-                        {
-                            CollapsibleSection.BeginAnimation(HeightProperty, null);
-                            CollapsibleSectionBgs?.BeginAnimation(HeightProperty, null);
-                            CollapsibleSection.Height = double.NaN; if (CollapsibleSectionBgs != null) CollapsibleSectionBgs.Height = double.NaN;
-                            CollapsibleSection.Height = double.NaN; if (CollapsibleSectionBgs != null) CollapsibleSectionBgs.Height = double.NaN;
-                        };
-
-                        CollapsibleSection.BeginAnimation(OpacityProperty, fadeIn);
-                        CollapsibleSectionBgs?.BeginAnimation(OpacityProperty, fadeIn);
-                        CollapsibleSection.BeginAnimation(HeightProperty, grow);
-                        CollapsibleSectionBgs?.BeginAnimation(HeightProperty, grow);
-                    }
-                    else
-                    {
-                        CollapsibleSection.BeginAnimation(HeightProperty, null);
-                        CollapsibleSectionBgs.BeginAnimation(HeightProperty, null);
-                        CollapsibleSection.BeginAnimation(OpacityProperty, null);
-                        CollapsibleSectionBgs.BeginAnimation(OpacityProperty, null);
-                        CollapsibleSection.Opacity = 1;
-                        CollapsibleSection.Height = double.NaN; if (CollapsibleSectionBgs != null) CollapsibleSectionBgs.Height = double.NaN;
-                        CollapsibleSection.Height = double.NaN; if (CollapsibleSectionBgs != null) CollapsibleSectionBgs.Height = double.NaN;
-                    }
-                }
-                else
-                {
-                    CollapsibleSection.BeginAnimation(OpacityProperty, null);
-                    CollapsibleSectionBgs.BeginAnimation(OpacityProperty, null);
-                    CollapsibleSection.BeginAnimation(HeightProperty, null);
-                    CollapsibleSectionBgs.BeginAnimation(HeightProperty, null);
-                    CollapsibleSection.Opacity = 1;
-                    CollapsibleSection.Height = double.NaN; if (CollapsibleSectionBgs != null) CollapsibleSectionBgs.Height = double.NaN;
-                    CollapsibleSection.Height = double.NaN; if (CollapsibleSectionBgs != null) CollapsibleSectionBgs.Height = double.NaN;
-                }
-            }
+            ApplySectionVisibility(animate);
         }
 
         public void ResetHudPosition()
@@ -4534,11 +4261,9 @@ namespace ETSOverlay
 
         public void OnScaleChanged(int scalePercent)
         {
+            if (_uiScale == scalePercent) return;
             _uiScale = scalePercent;
-            Dispatcher.Invoke(() => {
-                ApplyScale();
-                ApplyAppearance();
-            });
+            ApplyScale();
             SaveState();
             ScheduleCloudSyncUpload();
         }
@@ -4551,7 +4276,7 @@ namespace ETSOverlay
             ScheduleCloudSyncUpload();
             if (_autoHideEnabled)
             {
-                _autoHideQuietMs = 0;
+                _quietSince = Environment.TickCount64;
                 StartIdleTimer();
             }
             else
@@ -4574,6 +4299,7 @@ namespace ETSOverlay
         public void OnUIModeChanged(string mode)
         {
             _uiMode = mode;
+            ExitIdleState();
             ApplyUIMode();
             EnsureAutohideConsistency();
             SaveState();
@@ -4660,8 +4386,7 @@ namespace ETSOverlay
             if (isSplitOpacityEnabled)
             {
                 ApplyDualLayerOpacity();
-                SaveState();
-                ScheduleCloudSyncUpload();
+                ScheduleOpacitySave();
             }
         }
 
@@ -4671,8 +4396,7 @@ namespace ETSOverlay
             if (isSplitOpacityEnabled)
             {
                 ApplyDualLayerOpacity();
-                SaveState();
-                ScheduleCloudSyncUpload();
+                ScheduleOpacitySave();
             }
         }
 
@@ -4682,8 +4406,7 @@ namespace ETSOverlay
             if (!isSplitOpacityEnabled)
             {
                 ApplyDualLayerOpacity();
-                SaveState();
-                ScheduleCloudSyncUpload();
+                ScheduleOpacitySave();
             }
         }
 
@@ -4699,8 +4422,8 @@ namespace ETSOverlay
             // Remove any active animation that might block local value updates
             MainBorder.BeginAnimation(OpacityProperty, null);
             
-            // MainBorder stays fully opaque at rest so child layers can have independent opacity up to 1.0
-            MainBorder.Opacity = 1.0;
+            // Settings can change while the widget is idle.
+            MainBorder.Opacity = _isIdle ? IdleOpacity : 1.0;
             
             // All inner backgrounds in BackgroundsLayer are 1.0, container handles alpha
             if (WindowBackgroundBorder != null) WindowBackgroundBorder.Opacity = 1.0;
@@ -4909,12 +4632,13 @@ namespace ETSOverlay
                 "TB_OFFLINE" => isUk ? "TB • ОФЛАЙН" : "TB • OFFLINE",
                 "TB_OFFLINE_NET" => isUk ? "TB • ОФЛАЙН (МЕРЕЖА)" : "TB • OFFLINE (NET)",
                 "TB_ERROR" => isUk ? "TB • ПОМИЛКА" : "TB • ERROR",
-                "TB_KM_LOST" => isUk ? "TB • ВТРАТА КМ" : "TB • KM LOST WARNING",
+                "TB_KM_LOST" => UseMiles ? (isUk ? "TB • ВТРАТА МИЛЬ" : "TB • MI LOST WARNING") : (isUk ? "TB • ВТРАТА КМ" : "TB • KM LOST WARNING"),
                 "TB_NOT_RECORDING" => isUk ? "TB • НЕ ЗАПИСУЄ" : "TB • NOT RECORDING",
                 "TB_ONLINE" => isUk ? "TB • ОНЛАЙН" : "TB • ONLINE",
                 "GAME_OFFLINE" => isUk ? "ОФЛАЙН" : "OFFLINE",
                 "GAME_ACTIVE" => isUk ? "АКТИВНА" : "ACTIVE",
                 "GAME_START" => isUk ? "СТАРТ" : "START",
+                "SDK_LOST" => isUk ? "НЕМАЄ SDK" : "SDK OFFLINE",
                 "PAUSE" => isUk ? "ПАУЗА" : "PAUSE",
                 "DESYNC" => isUk ? "РОЗСИНХРОН!" : "DESYNC ALERT!",
                 "FREE_ROAM" => isUk ? "ВІЛЬНИЙ РЕЖИМ" : "Free Roam",
@@ -4922,13 +4646,13 @@ namespace ETSOverlay
                 "WAIT_TB_UPLOAD" => isUk ? "Відправка..." : "Uploading...",
                 "DRIVING_TO_PICKUP" => isUk ? "За вантажем..." : "To pickup...",
                 "TRAILER_DETACHED" => isUk ? "Причіп від'єднано!" : "Trailer detached!",
-                "RECORDING_KM" => isUk ? "Запис кілометрів" : "Recording km",
+                "RECORDING_KM" => UseMiles ? (isUk ? "Запис миль" : "Recording mi") : (isUk ? "Запис кілометрів" : "Recording km"),
                 "TB_CLOSED_NO_REC" => isUk ? "TB ЗАКРИТО" : "TB CLOSED",
                 "NOT_RECORDING" => isUk ? "НЕ ЗАПИСУЄ!" : "NO REC!",
                 "TB_ERROR_CHECK" => isUk ? "Помилка TB" : "TB Error",
                 "PROFILE_MENU" => isUk ? "В меню" : "In Menu",
                 "DELIVERED" => isUk ? "ДОСТАВЛЕНО" : "DELIVERED",
-                "KM_NOT_REC" => isUk ? "КМ ВТРАЧЕНО (TB)" : "KM LOST (TB)",
+                "KM_NOT_REC" => UseMiles ? (isUk ? "МИЛІ ВТРАЧЕНО (TB)" : "MI LOST (TB)") : (isUk ? "КМ ВТРАЧЕНО (TB)" : "KM LOST (TB)"),
                 "ORDER_PAUSED" => isUk ? "Замовлення призупинено" : "Order paused",
                 _ => key
             };
@@ -4947,10 +4671,10 @@ namespace ETSOverlay
                 "Free Roam" or "ВІЛЬНИЙ РЕЖИМ" => LocalizeStatus("FREE_ROAM"),
                 "Trailer detached!" or "Detached!" or "Від'єднано!" or "Причіп від'єднано!" => LocalizeStatus("TRAILER_DETACHED"),
                 "PAUSED (Menu)" or "ПАУЗА (Меню)" => uiLanguage == "uk" ? "ПАУЗА (Меню)" : "PAUSED (Menu)",
-                "Recording km" or "Запис кілометрів" => LocalizeStatus("RECORDING_KM"),
+                "Recording km" or "Запис кілометрів" or "Recording mi" or "Запис миль" => LocalizeStatus("RECORDING_KM"),
                 "Waiting for TB..." or "Wait for TB..." or "Чекаю TB..." or "Очікування TB..." => LocalizeStatus("WAIT_TB"),
                 "Waiting for order upload..." or "Uploading..." or "Відправка..." or "Очікування відправки замовлення..." => LocalizeStatus("WAIT_TB_UPLOAD"),
-                "KM NOT REC (TB)" or "KM LOST (TB)" or "КМ ВТРАЧЕНО (TB)" or "КМ НЕ ЗАП (TB)" => LocalizeStatus("KM_NOT_REC"),
+                "MI LOST (TB)" or "МИЛІ ВТРАЧЕНО (TB)" or "KM NOT REC (TB)" or "KM LOST (TB)" or "КМ ВТРАЧЕНО (TB)" or "КМ НЕ ЗАП (TB)" => LocalizeStatus("KM_NOT_REC"),
                 "DELIVERED" or "ДОСТАВЛЕНО" => LocalizeStatus("DELIVERED"),
                 "Order paused" or "Замовлення призупинено" => LocalizeStatus("ORDER_PAUSED"),
                 "Delivering..." or "Здаємо вантаж..." => uiLanguage == "uk" ? "Здаємо вантаж..." : "Delivering...",
@@ -4961,7 +4685,8 @@ namespace ETSOverlay
             {
                 "OFFLINE" => LocalizeStatus("GAME_OFFLINE"),
                 "ACTIVE" => LocalizeStatus("GAME_ACTIVE"),
-                "START" => LocalizeStatus("GAME_START"),
+                "START" or "СТАРТ" => LocalizeStatus("GAME_START"),
+                "SDK OFFLINE" or "НЕМАЄ SDK" => LocalizeStatus("SDK_LOST"),
                 "PAUSE" => LocalizeStatus("PAUSE"),
                 "DESYNC ALERT!" => LocalizeStatus("DESYNC"),
                 _ => GameStatus.Text
@@ -4972,7 +4697,7 @@ namespace ETSOverlay
                 "TB • OFFLINE" => LocalizeStatus("TB_OFFLINE"),
                 "TB • OFFLINE (NET)" => LocalizeStatus("TB_OFFLINE_NET"),
                 "TB • ERROR" => LocalizeStatus("TB_ERROR"),
-                "TB • KM LOST WARNING" => LocalizeStatus("TB_KM_LOST"),
+                "TB • MI LOST WARNING" or "TB • ВТРАТА МИЛЬ" or "TB • ВТРАТА КМ" or "TB • KM LOST WARNING" => LocalizeStatus("TB_KM_LOST"),
                 "TB • NOT RECORDING" => LocalizeStatus("TB_NOT_RECORDING"),
                 "TB • ONLINE" => LocalizeStatus("TB_ONLINE"),
                 _ => TbStatus.Text
@@ -5100,14 +4825,29 @@ namespace ETSOverlay
 
             if (_currentGame != GameType.Unknown)
             {
+                SpeedLimiterService.Instance.ReleaseBrake();
                 SaveJobState();
                 SaveGameState(_currentGame);
+                isGameOnline = false;
+                ResetDisplay(false);
             }
 
             // СНАЧАЛА: сбрасываем состояние СТАРОЙ игры
             ResetCurrentGameSessionState();
 
             _currentGame = game;
+            _lastTelemetryTick = Environment.TickCount64;
+            _currentGameVersion = null;
+            _pendingStart = _pendingCancelledData = _pendingFineData = _pendingDeliveryData = false;
+            _jobCancelledOrDeliveredFlag = _tbSaysNoJob = _lastTbSaysNoJob = false;
+            _currentFingerprint = null;
+            _currentTelemetryJobId = _lastTelemetryJobId = "";
+            _deliveredFromLogUntil = _deliveredIndicatorUntil = DateTime.MinValue;
+            _sdkWasConnected = false;
+            _lastDeliveredLogIndex = -1;
+            _forceProfileUnloaded = _tbLogSaysActive = _tbHasActiveJob = false;
+            _awaitingTbUpload = _awaitingTbResponse = _isDesync = false;
+            _desyncSeconds = 0;
 
             SpeedUnit.Text = GetSpeedUnitText();
             MaxUnit.Text = GetSpeedUnitText();
@@ -5302,9 +5042,7 @@ namespace ETSOverlay
 
                 var json = JsonSerializer.Serialize(state, StateJsonOptions);
                 var filePath = GetGameStatePath(game);
-                var tempPath = filePath + ".tmp";
-                File.WriteAllText(tempPath, json);
-                File.Move(tempPath, filePath, true);
+                TripStorage.Save(filePath, json);
             }
             catch (Exception ex)
             {
@@ -5327,7 +5065,7 @@ namespace ETSOverlay
                 {
                     try
                     {
-                        string content = File.ReadAllText(path);
+                        string content = TripFiles.Read(path);
                         var state = content.TrimStart().StartsWith("{", StringComparison.Ordinal)
                             ? JsonSerializer.Deserialize<GameState>(content, StateJsonOptions)
                             : null;
@@ -5409,7 +5147,7 @@ namespace ETSOverlay
                 {
                     try
                     {
-                        string content = File.ReadAllText(jobFile);
+                        string content = TripFiles.Read(jobFile);
                         var jobState = JsonSerializer.Deserialize<JobState>(content, StateJsonOptions);
                         jobState?.Normalize(game == GameType.Ats);
                         if (jobState != null && !string.IsNullOrWhiteSpace(jobState.TelemetryId) && (jobState.HasProgress || jobState.MaxSpeedKmh > 0))
@@ -5448,9 +5186,7 @@ namespace ETSOverlay
                 string filePath = Path.Combine(folder, $"job_{safeJobId}.json");
 
                 var json = JsonSerializer.Serialize(jobState, StateJsonOptions);
-                var tempPath = filePath + ".tmp";
-                File.WriteAllText(tempPath, json);
-                File.Move(tempPath, filePath, true);
+                TripStorage.Save(filePath, json);
             }
             catch (Exception ex)
             {
@@ -5471,7 +5207,7 @@ namespace ETSOverlay
 
                 if (!File.Exists(filePath)) return null;
 
-                string content = File.ReadAllText(filePath);
+                string content = TripFiles.Read(filePath);
                 var jobState = JsonSerializer.Deserialize<JobState>(content, StateJsonOptions);
                 if (jobState != null)
                 {
@@ -5501,8 +5237,8 @@ namespace ETSOverlay
 
                 if (File.Exists(filePath))
                 {
-                    File.Delete(filePath);
-                    WriteLog($"Job file deleted: {safeJobId}");
+                    TripStorage.Delete(filePath);
+                    WriteLog($"Job file deletion requested: {safeJobId}");
                 }
             }
             catch (Exception ex)
@@ -5511,8 +5247,25 @@ namespace ETSOverlay
             }
         }
 
+        private int _minimizeGeneration;
+
+        private void CancelMinimizeForTray()
+        {
+            if (!_isManualMinimize || WindowState == WindowState.Minimized) return;
+            ++_minimizeGeneration;
+            _isManualMinimize = false;
+            ResetMinimizeOpacity();
+            if (_wasSettingsVisibleBeforeMinimize && _settingsWindow != null)
+            {
+                _settingsWindow.BeginAnimation(OpacityProperty, null);
+                _settingsWindow.Opacity = 1;
+            }
+        }
+
         public async void BtnMinimize_Click(object? sender, RoutedEventArgs e)
         {
+            if (_isManualMinimize || _hiddenInTray || _shutdownStarted) return;
+            int generation = ++_minimizeGeneration;
             _isManualMinimize = true;
             
             var fadeOut = new DoubleAnimation(0, TimeSpan.FromSeconds(0.2));
@@ -5535,6 +5288,7 @@ namespace ETSOverlay
             }
             
             await Task.Delay(200);
+            if (generation != _minimizeGeneration || _hiddenInTray || _shutdownStarted) return;
             WindowGuard.MinimizeByApp(this);
 
             if (_hudWindow != null && _hudWindow.IsVisible)
@@ -5542,7 +5296,11 @@ namespace ETSOverlay
                 WindowGuard.MinimizeByApp(_hudWindow);
             }
             
-            // Восстанавливаем анимацию, чтобы при StateChanged виджет проявился нормально
+            ResetMinimizeOpacity();
+        }
+
+        private void ResetMinimizeOpacity()
+        {
             MainBorder.BeginAnimation(OpacityProperty, null);
             MainBorder.Opacity = 1.0;
 
@@ -5997,7 +5755,7 @@ namespace ETSOverlay
                     {
                         if (_settingsWindow != null)
                         {
-                            _settingsWindow.UpdateStatusText.Foreground = new SolidColorBrush(Color.FromRgb(82, 193, 79));
+                            _settingsWindow.UpdateStatusText.Foreground = OnlineBrush;
                             _settingsWindow.UpdateStatusText.Text = uiLanguage == "uk"
                                 ? $"🆕 Доступне оновлення: {simReleaseName}"
                                 : $"🆕 Update available: {simReleaseName}";
@@ -6144,7 +5902,7 @@ namespace ETSOverlay
                         {
                             if (_settingsWindow != null)
                             {
-                                _settingsWindow.UpdateStatusText.Foreground = new SolidColorBrush(Color.FromRgb(82, 193, 79));
+                                _settingsWindow.UpdateStatusText.Foreground = OnlineBrush;
                                 _settingsWindow.UpdateStatusText.Text = uiLanguage == "uk"
                                     ? $"🆕 Доступне оновлення: {releaseName}"
                                     : $"🆕 Update available: {releaseName}";
@@ -6181,7 +5939,7 @@ namespace ETSOverlay
                         {
                             if (_settingsWindow != null)
                             {
-                                _settingsWindow.UpdateStatusText.Foreground = new SolidColorBrush(Color.FromRgb(82, 193, 79));
+                                _settingsWindow.UpdateStatusText.Foreground = OnlineBrush;
                                 _settingsWindow.UpdateStatusText.Text = uiLanguage == "uk"
                                     ? "✅ У вас остання версія"
                                     : "✅ You have the latest version";
@@ -6588,9 +6346,9 @@ namespace ETSOverlay
             }
             else
             {
-                SpeedValue.SetResourceReference(System.Windows.Controls.TextBlock.ForegroundProperty, "AccentBrush_Speed");
                 if (_speedWarningSoundTimer.IsEnabled)
                 {
+                    SpeedValue.SetResourceReference(System.Windows.Controls.TextBlock.ForegroundProperty, "AccentBrush_Speed");
                     _speedWarningSoundTimer.Stop();
                     _speedWarningPlayer?.Stop();
                 }
@@ -6680,10 +6438,10 @@ namespace ETSOverlay
 
         private void ShowHeaderOverlay()
         {
+            if (_headerOverlayVisible) return;
             EnsureHeaderOverlay();
             UpdateHeaderOverlayPosition();
             if (_headerOverlay == null) return;
-            if (_headerOverlayVisible) return;
             _headerOverlayVisible = true;
             _headerOverlay.IsHitTestVisible = true;
             var targetOp = isSplitOpacityEnabled ? backgroundOpacity : windowOpacity;
@@ -6720,20 +6478,23 @@ namespace ETSOverlay
 
         private void OnStatusLevelChanged(HealthStatus newStatus)
         {
+            if (_currentHealth == newStatus) return;
             _currentHealth = newStatus;
+            if (CanAutoHideNow()) StartIdleTimer();
             EvaluateAutoHideState();
         }
 
         private void StartIdleTimer()
         {
             if (_idleTimer == null || _idleTimer.IsEnabled) return;
+            _quietSince = Environment.TickCount64;
             _idleTimer.Start();
         }
 
         private void StopIdleTimer()
         {
             _idleTimer?.Stop();
-            _autoHideQuietMs = 0;
+            _quietSince = Environment.TickCount64;
         }
 
         private bool CanAutoHideNow()
@@ -6757,17 +6518,16 @@ namespace ETSOverlay
 
             if (!CanAutoHideNow())
             {
-                _autoHideQuietMs = 0;
+                _quietSince = Environment.TickCount64;
                 if (_isIdle) ExitIdleState();
                 return;
             }
 
             if (_isIdle) return;
 
-            _autoHideQuietMs += AutoHideTickMs;
-            if (_autoHideQuietMs >= IdleDelaySeconds * 1000)
+            if (Environment.TickCount64 - _quietSince >= IdleDelaySeconds * 1000L)
             {
-                _autoHideQuietMs = 0;
+                _quietSince = Environment.TickCount64;
                 EnterIdleState();
             }
         }
@@ -6777,52 +6537,10 @@ namespace ETSOverlay
             if (_isIdle) return;
             _isIdle = true;
 
-            _autoHideQuietMs = 0;
+            _quietSince = Environment.TickCount64;
 
-            MainBorder.BeginAnimation(OpacityProperty, null);
-            var idleOpacityAnim = new DoubleAnimation(MainBorder.Opacity, IdleOpacity, TimeSpan.FromSeconds(0.18));
-            MainBorder.BeginAnimation(OpacityProperty, idleOpacityAnim);
-
-            if (_uiMode == "full")
-            {
-                // collapse the collapsible section (animate similar to ApplyUIMode minimal)
-                // Clear any existing animations first to avoid stuck animation state
-                CollapsibleSection.BeginAnimation(OpacityProperty, null);
-                CollapsibleSectionBgs.BeginAnimation(OpacityProperty, null);
-                CollapsibleSection.BeginAnimation(HeightProperty, null);
-                CollapsibleSectionBgs.BeginAnimation(HeightProperty, null);
-                if (CollapsibleSection.Visibility == Visibility.Visible)
-                {
-                    CollapsibleSection.UpdateLayout();
-                    var fadeOut = new DoubleAnimation(0, TimeSpan.FromSeconds(0.15));
-                    var currentHeight = CollapsibleSection.ActualHeight;
-                    CollapsibleSection.Height = currentHeight;
-                    CollapsibleSection.Height = currentHeight;
-                    var shrink = new DoubleAnimation(currentHeight, 0, TimeSpan.FromSeconds(0.2)) { EasingFunction = new CubicEase { EasingMode = EasingMode.EaseInOut } };
-                    shrink.Completed += (s, ev) => 
-                    { 
-                        CollapsibleSection.BeginAnimation(HeightProperty, null);
-                        CollapsibleSectionBgs.BeginAnimation(HeightProperty, null);
-                        CollapsibleSection.Visibility = Visibility.Collapsed; 
-                        CollapsibleSection.Height = double.NaN; if (CollapsibleSectionBgs != null) CollapsibleSectionBgs.Height = double.NaN;
-                        CollapsibleSection.Height = double.NaN; if (CollapsibleSectionBgs != null) CollapsibleSectionBgs.Height = double.NaN;
-                    };
-                    CollapsibleSection.BeginAnimation(OpacityProperty, fadeOut);
-                    CollapsibleSectionBgs.BeginAnimation(OpacityProperty, fadeOut);
-                    CollapsibleSection.BeginAnimation(HeightProperty, shrink);
-                    CollapsibleSectionBgs.BeginAnimation(HeightProperty, shrink);
-                }
-            }
-            else
-            {
-                // Keep minimal mode collapsed
-                CollapsibleSection.BeginAnimation(OpacityProperty, null);
-                CollapsibleSectionBgs.BeginAnimation(OpacityProperty, null);
-                CollapsibleSection.BeginAnimation(HeightProperty, null);
-                CollapsibleSectionBgs.BeginAnimation(HeightProperty, null);
-                CollapsibleSection.Visibility = Visibility.Collapsed;
-                CollapsibleSection.Opacity = 0;
-            }
+            MainBorder.BeginAnimation(OpacityProperty, new DoubleAnimation(MainBorder.Opacity, IdleOpacity, TimeSpan.FromSeconds(0.18)));
+            if (_uiMode == "full") ApplySectionVisibility(true);
         }
 
         private void ExitIdleState()
@@ -6830,7 +6548,7 @@ namespace ETSOverlay
             if (!_isIdle) return;
             _isIdle = false;
 
-            _autoHideQuietMs = 0;
+            _quietSince = Environment.TickCount64;
 
             var currentOpacity = MainBorder.Opacity;
             MainBorder.BeginAnimation(OpacityProperty, null);
@@ -6838,41 +6556,7 @@ namespace ETSOverlay
             restoreOpacityAnim.Completed += (s, ev) => ApplyDualLayerOpacity();
             MainBorder.BeginAnimation(OpacityProperty, restoreOpacityAnim);
 
-            if (_uiMode == "full")
-            {
-                // restore collapsible section
-                CollapsibleSection.BeginAnimation(OpacityProperty, null);
-                CollapsibleSectionBgs.BeginAnimation(OpacityProperty, null);
-                CollapsibleSection.BeginAnimation(HeightProperty, null);
-                CollapsibleSectionBgs.BeginAnimation(HeightProperty, null);
-                CollapsibleSection.Visibility = Visibility.Visible;
-                CollapsibleSection.Height = double.NaN; if (CollapsibleSectionBgs != null) CollapsibleSectionBgs.Height = double.NaN;
-                CollapsibleSection.Height = double.NaN; if (CollapsibleSectionBgs != null) CollapsibleSectionBgs.Height = double.NaN;
-                CollapsibleSection.UpdateLayout();
-                var targetHeight = CollapsibleSection.ActualHeight;
-                CollapsibleSection.Height = 0;
-                CollapsibleSection.Height = 0;
-                CollapsibleSection.Opacity = 0;
-                var fadeIn = new DoubleAnimation(1, TimeSpan.FromSeconds(0.18)) { BeginTime = TimeSpan.FromSeconds(0.05) };
-                var grow = new DoubleAnimation(0, targetHeight, TimeSpan.FromSeconds(0.2)) { EasingFunction = new CubicEase { EasingMode = EasingMode.EaseInOut } };
-                grow.Completed += (s, ev) => { CollapsibleSection.BeginAnimation(HeightProperty, null);
- CollapsibleSectionBgs?.BeginAnimation(HeightProperty, null); CollapsibleSection.Height = double.NaN; if (CollapsibleSectionBgs != null) CollapsibleSectionBgs.Height = double.NaN;
- CollapsibleSection.Height = double.NaN; if (CollapsibleSectionBgs != null) CollapsibleSectionBgs.Height = double.NaN; };
-                CollapsibleSection.BeginAnimation(OpacityProperty, fadeIn);
-                CollapsibleSectionBgs?.BeginAnimation(OpacityProperty, fadeIn);
-                CollapsibleSection.BeginAnimation(HeightProperty, grow);
-                CollapsibleSectionBgs?.BeginAnimation(HeightProperty, grow);
-            }
-            else
-            {
-                // Keep minimal mode collapsed
-                CollapsibleSection.BeginAnimation(OpacityProperty, null);
-                CollapsibleSectionBgs?.BeginAnimation(OpacityProperty, null);
-                CollapsibleSection.BeginAnimation(HeightProperty, null);
-                CollapsibleSectionBgs?.BeginAnimation(HeightProperty, null);
-                CollapsibleSection.Visibility = Visibility.Collapsed;
-                CollapsibleSection.Opacity = 0;
-            }
+            if (_uiMode == "full") ApplySectionVisibility(true);
         }
 
         private void HeaderHover_Enter(object sender, MouseEventArgs e)
@@ -6922,14 +6606,9 @@ namespace ETSOverlay
 
         private void MainBorder_MouseLeftButtonDown(object sender, MouseButtonEventArgs e)
         {
-            _mainBorderHovered = false;
-            if (_overlayHover) return;
-            StartOverlayHideTimer();
-            if (_autoHideEnabled)
-            {
-                _autoHideQuietMs = 0;
-                StartIdleTimer();
-            }
+            _mainBorderHovered = true;
+            ExitIdleState();
+            StopIdleTimer();
         }
 
         private void MainBorder_MouseLeave(object sender, MouseEventArgs e)
@@ -6939,7 +6618,7 @@ namespace ETSOverlay
             StartOverlayHideTimer();
             if (_autoHideEnabled)
             {
-                _autoHideQuietMs = 0;
+                _quietSince = Environment.TickCount64;
                 StartIdleTimer();
             }
         }
@@ -6982,7 +6661,7 @@ namespace ETSOverlay
                 // If current status allows hiding, start idle timer; otherwise ensure exit idle
                 if ((_currentHealth == HealthStatus.Healthy || _currentHealth == HealthStatus.Neutral) && !_overlayHover && !_mainBorderHovered)
                 {
-                    _autoHideQuietMs = 0;
+                    _quietSince = Environment.TickCount64;
                     StartIdleTimer();
                 }
                 else

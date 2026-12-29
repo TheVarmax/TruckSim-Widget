@@ -13,14 +13,14 @@ namespace ETSOverlay
     /// </summary>
     internal sealed class DeliveryFingerprint
     {
-        public string SourceCityId { get; set; } = "";
-        public string DestinationCityId { get; set; } = "";
-        public string SourceCompanyId { get; set; } = "";
-        public string DestinationCompanyId { get; set; } = "";
-        public string CargoId { get; set; } = "";
+        public string SourceCityId { get; init; } = "";
+        public string DestinationCityId { get; init; } = "";
+        public string SourceCompanyId { get; init; } = "";
+        public string DestinationCompanyId { get; init; } = "";
+        public string CargoId { get; init; } = "";
         /// <summary>Delivery deadline in game minutes; 0 when the game does not report one.</summary>
-        public uint DeliveryTime { get; set; }
-        public string Market { get; set; } = "";
+        public uint DeliveryTime { get; init; }
+        public string Market { get; init; } = "";
 
         public static DeliveryFingerprint Create(string? sourceCityId, string? destinationCityId,
             string? sourceCompanyId, string? destinationCompanyId, string? cargoId, uint deliveryTime, string? market)
@@ -62,11 +62,13 @@ namespace ETSOverlay
         private static bool SameWhenKnown(string a, string b) => a.Length == 0 || b.Length == 0 || a == b;
 
         /// <summary>Short key for storage and logs. Contains no personal data.</summary>
+        private string? _key;
         public string ToKey()
         {
+            if (_key != null) return _key;
             string raw = string.Join("|", SourceCityId, DestinationCityId, SourceCompanyId, DestinationCompanyId, CargoId, DeliveryTime, Market);
             byte[] hash = SHA256.HashData(Encoding.UTF8.GetBytes(raw));
-            return "fp_" + Convert.ToHexString(hash, 0, 8).ToLowerInvariant();
+            return _key = "fp_" + Convert.ToHexString(hash, 0, 8).ToLowerInvariant();
         }
     }
 
@@ -635,15 +637,15 @@ namespace ETSOverlay
 
     /// <summary>
     /// Reads the order state from the job flags of the telemetry plugin.
-    /// - JobDelivered is a short pulse sent when the game hands the cargo in. Only its rising edge
-    ///   is a delivery.
+    /// - JobDelivered can stay set across jobs. Accept a falling edge only when the
+    ///   same frame also ends a confirmed cargo job and changes JobFinished.
     /// - JobFinished is a state: it turns on whenever the job ends (delivered, cancelled or paused)
     ///   and may stay on after the next job starts. On its own it never means "delivered".
     /// - A pause of the order: JobFinished turns on, OnJob turns off, and neither JobDelivered nor
     ///   JobCancelled follows within <see cref="PauseConfirmMs"/>.
     /// The first reading of a telemetry session is only the base: flags left over from before the
-    /// connection are never events, and nothing is read as an event in the first
-    /// <see cref="ConnectQuietMs"/> after connecting.
+    /// connection are never events. During <see cref="ConnectQuietMs"/> a delivery also
+    /// requires a confirmed loaded order changing from active to finished.
     /// </summary>
     internal sealed class JobEventTracker
     {
@@ -672,7 +674,7 @@ namespace ETSOverlay
             _lastEndEventMs = long.MinValue;
         }
 
-        public JobEvent Observe(JobFlags flags, long nowMs)
+        public JobEvent Observe(JobFlags flags, long nowMs, bool confirmedCargo = false)
         {
             if (!flags.SdkActive)
             {
@@ -705,7 +707,13 @@ namespace ETSOverlay
                 _pausePendingSinceMs = -1;
             }
 
-            if (flags.JobDelivered && !previous.JobDelivered && !quiet)
+            bool confirmedFinish = confirmedCargo && previous.OnJob && !previous.JobFinished
+                && !flags.OnJob && flags.JobFinished && !flags.JobCancelled;
+            bool toggledOffAtFinish = confirmedCargo && previous.OnJob && !flags.OnJob
+                && previous.JobDelivered && !flags.JobDelivered && previous.JobFinished != flags.JobFinished
+                && !flags.JobCancelled && !previous.JobCancelled;
+            if (toggledOffAtFinish || (flags.JobDelivered && !previous.JobDelivered
+                && !flags.JobCancelled && (!quiet || confirmedFinish)))
             {
                 _lastEndEventMs = nowMs;
                 _pausePendingSinceMs = -1;
