@@ -10,7 +10,7 @@
   <a href="https://trucksim.uk/"><img alt="Website" src="assets/website-en.svg"></a><a href="README.ua-UA.md"><img alt="Українська" src="assets/language-uk.svg"></a>
 </p>
 
-<p align="center"><a href="https://trucksim.uk/demo"><img src="assets/widget-preview.svg" width="610" alt="Full layout illustration showing recording status, route, distance, and speed"></a></p>
+<p align="center"><a href="https://trucksim.uk/demo"><img src="assets/widget-preview.png" width="610" alt="Full mode screenshot showing recording status, route, distance, and speed"></a></p>
 <p align="center"><sub>Full layout illustration with example trip data.</sub></p>
 
 ## What it does

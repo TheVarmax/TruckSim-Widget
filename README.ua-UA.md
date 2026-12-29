@@ -10,7 +10,7 @@
   <a href="https://trucksim.uk/"><img alt="Сайт" src="assets/website-uk.svg"></a><a href="README.md"><img alt="English" src="assets/language-en.svg"></a>
 </p>
 
-<p align="center"><a href="https://trucksim.uk/demo"><img src="assets/widget-preview.svg" width="610" alt="Ілюстрація повного режиму: статус запису, маршрут, відстань і швидкість"></a></p>
+<p align="center"><a href="https://trucksim.uk/demo"><img src="assets/widget-preview.png" width="610" alt="Знімок екрана в повному режимі: статус запису, маршрут, відстань і швидкість"></a></p>
 <p align="center"><sub>Ілюстрація повного режиму з прикладом даних рейсу.</sub></p>
 
 ## Що вміє віджет
