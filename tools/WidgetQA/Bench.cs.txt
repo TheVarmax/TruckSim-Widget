@@ -1,0 +1,44 @@
+using ETSOverlay;
+using System;
+using System.Reflection;
+using System.Diagnostics;
+using System.Threading.Tasks;
+using System.Windows.Media;
+using System.Linq;
+using System.Collections.Generic;
+using System.Runtime.InteropServices;
+using SCSSdkClient.Object;
+class Smoke {
+ [DllImport("kernel32.dll")] static extern bool GetProcessIoCounters(IntPtr h,[Out] ulong[] counters);
+ [STAThread] static void Main(){
+ if(!DevInstance.IsIsolated) throw new Exception("Isolation required");
+ var app=new TruckSim_Widget.App();app.InitializeComponent();
+ app.Startup+=async (_,_)=>{
+ try{
+ await Task.Delay(3500);
+ var w=(MainWindow)app.MainWindow;
+ var p=Process.GetCurrentProcess();
+ var timer=Stopwatch.StartNew();
+ var ticks=new List<double>();
+ var ui=new List<double>();
+ void Tick(object? s,EventArgs e)=>ticks.Add(timer.Elapsed.TotalMilliseconds);
+ CompositionTarget.Rendering+=Tick;
+ ulong[] IO(){var a=new ulong[6];GetProcessIoCounters(p.Handle,a);return a;}
+ double P95(List<double> a){var b=a.Zip(a.Skip(1),(x,y)=>y-x).Order().ToArray();return b.Length==0?0:b[(int)(.95*b.Length)];}
+ Console.WriteLine("phase,sec,cpu_ms,ws_mb,private_mb,heap_mb,alloc_mb,gc0,gc1,gc2,handles,threads,read_ops,write_ops,ui_p95_ms,render_p95_ms,events");
+ foreach(var phase in new[]{"offline","start","menu","free","trip","pause","hud","minimal","tray","tray2"}){
+ if(phase=="hud"||phase=="minimal")w.OnUIModeChanged(phase);
+ if(phase=="tray"&&!w.HideToTray("bench"))throw new Exception("tray");
+ await Task.Delay(550);
+ ui.Clear();ticks.Clear();p.Refresh();var cpu=p.TotalProcessorTime;var io=IO();var alloc=GC.GetTotalAllocatedBytes();var gc=Enumerable.Range(0,3).Select(GC.CollectionCount).ToArray();
+ timer.Restart();
+ while(timer.ElapsedMilliseconds<4000){await Task.Delay(15);ui.Add(timer.Elapsed.TotalMilliseconds);}
+ var sec=timer.Elapsed.TotalSeconds;p.Refresh();var end=IO();
+ Console.WriteLine(FormattableString.Invariant($"{phase},{sec:F2},{(p.TotalProcessorTime-cpu).TotalMilliseconds:F1},{p.WorkingSet64/1048576d:F1},{p.PrivateMemorySize64/1048576d:F1},{GC.GetTotalMemory(false)/1048576d:F1},{(GC.GetTotalAllocatedBytes()-alloc)/1048576d:F2},{GC.CollectionCount(0)-gc[0]},{GC.CollectionCount(1)-gc[1]},{GC.CollectionCount(2)-gc[2]},{p.HandleCount},{p.Threads.Count},{end[0]-io[0]},{end[1]-io[1]},{P95(ui):F1},{P95(ticks):F1},{ticks.Count}"));
+ }
+ Environment.Exit(0);
+ }catch(Exception e){Console.WriteLine(e);Environment.Exit(1);}
+ };
+ app.Run();
+ }
+}

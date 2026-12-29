@@ -1,0 +1,9 @@
+<Project>
+  <PropertyGroup Condition="'$(AssemblyName)'=='TruckSim Widget' and '$(Configuration)'=='Debug'">
+    <StartupObject>Smoke</StartupObject>
+    <OutputType>Exe</OutputType>
+  </PropertyGroup>
+  <ItemGroup Condition="'$(AssemblyName)'=='TruckSim Widget' and '$(Configuration)'=='Debug'">
+    <Compile Include="$(MSBuildThisFileDirectory)$(WidgetScenario).cs.txt" />
+  </ItemGroup>
+</Project>

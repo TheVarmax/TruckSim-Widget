@@ -1,0 +1,7 @@
+{"game":false,"ms":6500}
+{"game":true,"set":{"SdkActive":false},"repeat":85,"ms":50}
+{"set":{"SdkActive":true,"Paused":true,"TruckValues.CurrentValues.DashboardValues.Odometer":1500},"repeat":85,"ms":50}
+{"set":{"Paused":false},"repeat":85,"ms":50}
+{"note":"trip","set":{"Paused":false,"JobValues.CargoValues.Id":"fruit","JobValues.CitySource":"Prague","JobValues.CityDestination":"Berlin","JobValues.CitySourceId":"prague","JobValues.CityDestinationId":"berlin","JobValues.CompanySourceId":"AAA","JobValues.CompanyDestinationId":"BBB","JobValues.PlannedDistanceKm":200,"JobValues.DeliveryTime.Value":123456,"JobValues.CargoLoaded":true,"SpecialEventsValues.OnJob":true,"TrailerValues[0].Attached":true,"NavigationValues.NavigationDistance":200000,"TruckValues.CurrentValues.DashboardValues.Speed.Value":15},"repeat":85,"ms":50,"add":{"TruckValues.CurrentValues.DashboardValues.Odometer":0.015,"NavigationValues.NavigationDistance":-15}}
+{"set":{"Paused":true},"repeat":85,"ms":50}
+{"set":{"Paused":false},"repeat":450,"ms":50,"add":{"TruckValues.CurrentValues.DashboardValues.Odometer":0.015,"NavigationValues.NavigationDistance":-15}}

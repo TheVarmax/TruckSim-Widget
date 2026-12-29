@@ -1,0 +1,105 @@
+#nullable disable
+using System;
+using System.Linq;
+using System.Threading.Tasks;
+using System.Collections.Generic;
+using ETSOverlay;
+using System.Windows;
+using System.Windows.Controls;
+using System.Windows.Media;
+using System.Reflection;
+class Smoke {
+ [STAThread] static void Main(){
+  if(!DevInstance.IsIsolated) throw new Exception("Isolation required");
+  var app = new TruckSim_Widget.App();
+
+  app.InitializeComponent();
+  app.Startup += async (_,_)=>{
+   try{
+    await Task.Delay(3200);
+    var w=(MainWindow)app.MainWindow;
+    const BindingFlags flags=BindingFlags.Instance|BindingFlags.NonPublic|BindingFlags.Public;
+    object Field(string name)=>w.GetType().GetField(name,flags).GetValue(w);
+    void Call(string name)=>w.GetType().GetMethod(name,flags).Invoke(w,null);
+    FrameworkElement Part(string name)=>(FrameworkElement)w.FindName(name);
+    void Check(string name,bool ok){Console.WriteLine($"{name}: {ok}"); if(!ok)throw new Exception(name);}
+    Check("startup",w.IsVisible&&!Part("IntroOverlay").IsVisible&&Part("MainUI").Opacity==1);
+    var ticks=new List<double>(); var time=System.Diagnostics.Stopwatch.StartNew();
+    void Tick(object s,EventArgs e)=>ticks.Add(time.Elapsed.TotalMilliseconds);
+    CompositionTarget.Rendering+=Tick;
+    void Capture(Window win,string id){
+      var v=(FrameworkElement)win.Content;
+      var bmp=new System.Windows.Media.Imaging.RenderTargetBitmap((int)Math.Ceiling(win.ActualWidth),(int)Math.Ceiling(win.ActualHeight),96,96,PixelFormats.Pbgra32);
+      bmp.Render(v);
+      var png=new System.Windows.Media.Imaging.PngBitmapEncoder();png.Frames.Add(System.Windows.Media.Imaging.BitmapFrame.Create(bmp));
+      using var file=System.IO.File.Create(System.IO.Path.Combine(Environment.GetEnvironmentVariable("TSW_DEV_LOCALAPPDATA"),id+".png"));png.Save(file);
+    }
+    Capture(w,"full");
+    var pos=new Point(w.Left,w.Top);
+    for(int i=0;i<24;i++){w.OnUIModeChanged(new[]{"minimal","custom","full"}[i%3]);await Task.Delay(32);}
+    await Task.Delay(450);
+    Check("24 switches",Part("CollapsibleSection").ActualHeight>80&&Math.Abs(w.Left-pos.X)<2&&Math.Abs(w.Top-pos.Y)<2);
+    Call("ShowHeaderOverlay");await Task.Delay(85);Call("HideHeaderOverlay");await Task.Delay(60);Call("ShowHeaderOverlay");await Task.Delay(320);
+    Check("header reverse",((Window)Field("_headerOverlay")).IsHitTestVisible);
+    Call("HideHeaderOverlay");
+    w.OnUIModeChanged("minimal");await Task.Delay(95);w.OnUIModeChanged("full");await Task.Delay(450);
+    var sec=Part("CollapsibleSection");
+    Check("full reverse",sec.IsVisible&&sec.Opacity==1&&sec.ActualHeight>80&&Math.Abs(sec.ActualHeight-Part("CollapsibleSectionBgs").ActualHeight)<1);
+    w.OnUIModeChanged("custom");w.SetVisibilitySettings(false,true,true);await Task.Delay(80);w.SetVisibilitySettings(true,false,true);await Task.Delay(420);
+    Check("custom",!Part("RouteCard").IsVisible&&Part("GameCardsGrid").IsVisible&&Part("BottomInfoGrid").IsVisible);
+    w.OnUIModeChanged("full");await Task.Delay(360);
+    Call("EnterIdleState");await Task.Delay(90);Call("ExitIdleState");await Task.Delay(430);
+    Check("idle reverse",sec.IsVisible&&sec.ActualHeight>80&&Part("MainBorder").Opacity==1);
+    w.OnUIModeChanged("hud");await Task.Delay(95);w.OnUIModeChanged("full");await Task.Delay(95);w.OnUIModeChanged("hud");await Task.Delay(440);
+    var hud=(Window)Field("_hudWindow");
+    Check("HUD reverse",hud.IsVisible&&!w.IsVisible&&hud.Opacity==1&&((TextBlock)hud.FindName("SpeedUnit")).Text==((TextBlock)Part("SpeedUnit")).Text);
+    var h=(HudWindow)hud;
+    double center=h.GetTrueCenterLeft();
+    foreach(string speed in new[]{"9","10","99","100"}){
+      ((TextBlock)Part("SpeedValue")).Text=speed;
+      ((TextBlock)Part("MaxSpeedValue")).Text=speed;
+      ((TextBlock)Part("DistanceInfo")).Text=speed+" / 10999 km";
+      await Task.Delay(140);
+    }
+    await Task.Delay(420);
+    Check("speed",h.SpeedValue.Text=="100"&&h.MaxSpeedValue.Text=="100");
+    Check("center",Math.Abs(h.GetTrueCenterLeft()-center)<2);
+    w.OnLanguageChanged("uk");await Task.Delay(400);Capture(h,"hud");
+    w.OnScaleChanged(120);await Task.Delay(440);
+    Console.WriteLine($"center drift: {h.GetTrueCenterLeft()-center}");
+    Check("scale",Math.Abs(h.GetTrueCenterLeft()-center)<2);
+    w.OnScaleChanged(100);w.OnLanguageChanged("en");await Task.Delay(400);
+    var area=WindowGuard.GetWorkArea(h);
+    var edge=area.Right-h.GetCardWidth()/2-3;
+    h.PlaceAtCenter(edge,area.Top+80);
+    w.OnScaleChanged(125);await Task.Delay(400);
+    var card=h.DataContainer.TransformToAncestor(h).TransformBounds(new Rect(h.DataContainer.RenderSize));
+    Console.WriteLine($"edge overflow: {h.Left+card.Right-area.Right}");
+    Check("edge fit",h.Left+card.Right<=area.Right+1);
+    w.OnScaleChanged(100);await Task.Delay(400);
+    Console.WriteLine($"edge drift: {h.GetTrueCenterLeft()-edge}");
+    Check("edge return",Math.Abs(h.GetTrueCenterLeft()-edge)<2);
+    w.OnUIModeChanged("full");await Task.Delay(420);
+    Check("HUD return",w.IsVisible&&!hud.IsVisible&&w.Opacity==1);
+    w.BtnSettings_Click(null,new RoutedEventArgs());await Task.Delay(300);
+    var settings=(Window)Field("_settingsWindow");
+    settings.Close();await Task.Delay(60);w.BtnSettings_Click(null,new RoutedEventArgs());await Task.Delay(370);
+    Check("settings reverse",settings.IsVisible&&settings.Opacity==1);
+    settings.Close();await Task.Delay(300);Check("settings closed",!settings.IsVisible);
+    Check("hide to tray",w.HideToTray("qa"));{await Task.Delay(200);w.RestoreFromTray("qa");await Task.Delay(300);Check("tray",w.IsVisible&&w.Opacity==1);}
+    w.BtnMinimize_Click(null,new RoutedEventArgs());
+    await Task.Delay(45);
+    Check("tray during minimize",w.HideToTray("qa race"));
+    await Task.Delay(45);
+    w.RestoreFromTray("qa race");
+    await Task.Delay(380);
+    Check("restore supersedes minimize",w.IsVisible && w.WindowState==WindowState.Normal && Part("MainBorder").Opacity>0.99);
+    CompositionTarget.Rendering-=Tick;
+    var spans=ticks.Zip(ticks.Skip(1),(a,b)=>b-a).Order().ToArray();
+    Console.WriteLine($"Render events {ticks.Count}, p95 {spans[(int)(spans.Length*.95)]:F1}ms");
+    Environment.Exit(0);
+   }catch(Exception e){Console.WriteLine(e);Environment.Exit(1);}
+  };
+  app.Run();
+ }
+}
