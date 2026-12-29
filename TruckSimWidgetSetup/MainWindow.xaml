@@ -65,7 +65,7 @@
                 <!-- 2. Manage View (Already Installed) -->
                 <StackPanel x:Name="ManagePanel" Visibility="Collapsed">
                     <TextBlock Text="TruckSim Widget is Installed" Foreground="{StaticResource TextPrimary}" FontSize="18" FontWeight="Bold" Margin="0,0,0,10" />
-                    <TextBlock Text="A valid installation was detected on your computer. Choose an action:" Foreground="{StaticResource TextSecondary}" FontSize="13" Margin="0,0,0,14" />
+                    <TextBlock Text="{Binding ManageDescription}" TextWrapping="Wrap" Foreground="{StaticResource TextSecondary}" FontSize="13" Margin="0,0,0,14" />
 
                     <Border Background="{StaticResource BgCard}" BorderBrush="{StaticResource BgBorder}" BorderThickness="1" CornerRadius="8" Padding="14,10" Margin="0,0,0,16">
                         <StackPanel>
@@ -76,8 +76,8 @@
                     </Border>
 
                     <StackPanel Orientation="Horizontal" Margin="0,10,0,0">
-                        <Button Content="Reinstall Current Version" Click="BtnReinstall_Click" Style="{StaticResource SecondaryButton}" Margin="0,0,12,0" />
-                        <Button Content="Update" Click="BtnUpdate_Click" Style="{StaticResource PrimaryButton}" Margin="0,0,12,0" />
+                        <Button Content="Reinstall Current Version" Visibility="{Binding CanReinstall, Converter={StaticResource BoolToVis}}" Click="BtnReinstall_Click" Style="{StaticResource PrimaryButton}" Margin="0,0,12,0" />
+                        <Button Content="Update" Visibility="{Binding CanUpdate, Converter={StaticResource BoolToVis}}" Click="BtnUpdate_Click" Style="{StaticResource PrimaryButton}" Margin="0,0,12,0" />
                         <Button Content="Uninstall" Click="BtnUninstall_Click" Style="{StaticResource DangerButton}" />
                     </StackPanel>
                 </StackPanel>

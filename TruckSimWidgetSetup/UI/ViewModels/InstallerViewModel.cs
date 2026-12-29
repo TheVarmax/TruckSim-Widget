@@ -33,8 +33,6 @@ public class InstallerViewModel : INotifyPropertyChanged
     private bool _createDesktopShortcut;
     private bool _launchAppAfter = true;
     private bool _keepUserData = true;
-    private string _installedVersion = "None";
-    private string _packageVersion = "1.6.12";
     private string _errorMessage = string.Empty;
 
     public InstallOptions Options { get; }
@@ -104,17 +102,18 @@ public class InstallerViewModel : INotifyPropertyChanged
         set => KeepUserData = !value;
     }
 
-    public string InstalledVersion
+    public string InstalledVersion { get; }
+    public string PackageVersion { get; } = "Unknown";
+    private readonly int? _versionComparison;
+    public bool CanUpdate => _versionComparison > 0;
+    public bool CanReinstall => _versionComparison == 0;
+    public string ManageDescription => _versionComparison switch
     {
-        get => _installedVersion;
-        set { _installedVersion = value; OnPropertyChanged(); }
-    }
-
-    public string PackageVersion
-    {
-        get => _packageVersion;
-        set { _packageVersion = value; OnPropertyChanged(); }
-    }
+        > 0 => "A newer version is available.",
+        0 => "This version is already installed.",
+        < 0 => "The installed version is newer. Use a matching or newer installer.",
+        null => "Unable to compare versions. Check the installed version and installer package."
+    };
 
     public string ErrorMessage
     {
@@ -143,6 +142,8 @@ public class InstallerViewModel : INotifyPropertyChanged
         {
             using var payload = new EmbeddedPayloadProvider(options.CustomSourceDir, options.CustomZipPath);
             PackageVersion = payload.Manifest.Version;
+            if (installInfo.IsInstalled)
+                _versionComparison = InstallerCore.PackageVersion.CompareToInstalled(PackageVersion, InstalledVersion);
         }
         catch { }
 

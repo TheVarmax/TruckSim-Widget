@@ -4,10 +4,10 @@
     <TargetFramework>net8.0-windows</TargetFramework>
     <RootNamespace>TruckSim_Widget</RootNamespace>
     <AssemblyName>TruckSim Widget</AssemblyName>
-    <Version>1.6.13</Version>
-    <AssemblyVersion>1.6.13.0</AssemblyVersion>
-    <FileVersion>1.6.13.0</FileVersion>
-    <InformationalVersion>1.6.13</InformationalVersion>
+    <Version>1.6.15</Version>
+    <AssemblyVersion>1.6.15.0</AssemblyVersion>
+    <FileVersion>1.6.15.0</FileVersion>
+    <InformationalVersion>1.6.15</InformationalVersion>
     <EnableTruckSimPublicDesktopActivation Condition="'$(EnableTruckSimPublicDesktopActivation)' == ''">false</EnableTruckSimPublicDesktopActivation>
     <DefineConstants Condition="'$(EnableTruckSimPublicDesktopActivation)' == 'true'">$(DefineConstants);TRUCKSIM_PUBLIC_DESKTOP_ACTIVATION</DefineConstants>
     <Nullable>enable</Nullable>
@@ -196,7 +196,7 @@
     <Copy SourceFiles="$(MSBuildProjectDirectory)\Updater\bin\$(Configuration)\net8.0-windows\win-x64\publish\updater.exe" DestinationFolder="$(_InstallerPublishDir)" />
     <Copy SourceFiles="$(MSBuildProjectDirectory)\ElevatedHelper\bin\$(Configuration)\net8.0-windows\win-x64\publish\ElevatedHelper.exe" DestinationFolder="$(_InstallerPublishDir)" />
     <CreateTruckSimInstallerPayload PublishDirectory="$(_InstallerPublishDir)" PayloadPath="$(InstallerPackageDir)payload.zip" ManifestPath="$(InstallerPackageDir)manifest.json" PackageVersion="$(Version)" />
-    <Exec Command="dotnet publish &quot;$(MSBuildProjectDirectory)\TruckSimWidgetSetup\TruckSimWidgetSetup.csproj&quot; -c $(Configuration) -r win-x64 --self-contained true -p:IncludeNativeLibrariesForSelfExtract=true -p:PublishSingleFile=true -p:EnableTruckSimPublicDesktopActivation=$(EnableTruckSimPublicDesktopActivation) -p:InstallerPayloadPath=&quot;$(InstallerPackageDir)payload.zip&quot; -p:InstallerPluginPath=&quot;$(MSBuildProjectDirectory)\plugin\scs-telemetry.dll&quot; -o &quot;$(InstallerPackageDir)setup-publish&quot; --nologo -v q" />
+    <Exec Command="dotnet publish &quot;$(MSBuildProjectDirectory)\TruckSimWidgetSetup\TruckSimWidgetSetup.csproj&quot; -c $(Configuration) -r win-x64 --self-contained false -p:PublishSingleFile=true -p:EnableTruckSimPublicDesktopActivation=$(EnableTruckSimPublicDesktopActivation) -p:InstallerPayloadPath=&quot;$(InstallerPackageDir)payload.zip&quot; -p:InstallerPluginPath=&quot;$(MSBuildProjectDirectory)\plugin\scs-telemetry.dll&quot; -o &quot;$(InstallerPackageDir)setup-publish&quot; --nologo -v q" />
     <Error Condition="!Exists('$(InstallerPackageDir)setup-publish\TruckSimWidgetSetup.exe')" Text="Installer publish did not produce TruckSimWidgetSetup.exe." />
     <MakeDir Directories="$(_InstallerOutputDir)" />
     <Copy SourceFiles="$(InstallerPackageDir)setup-publish\TruckSimWidgetSetup.exe" DestinationFiles="$(_InstallerOutputDir)TruckSimWidgetSetup-$(Version).exe" />
