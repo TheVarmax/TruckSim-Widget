@@ -4,6 +4,7 @@ using System.Threading;
 using System.Threading.Tasks;
 using System.Windows;
 using System.Windows.Automation.Peers;
+using System.Windows.Controls;
 using System.Windows.Input;
 using System.Windows.Media;
 using System.Windows.Media.Animation;
@@ -173,7 +174,11 @@ namespace ETSOverlay
         {
             MessageBorder.Visibility = Visibility.Visible;
             MessageText.Text = text;
+            MessageBorder.SetResourceReference(Border.BackgroundProperty,
+                isError ? "LicenseDangerBgBrush" : "LicenseSuccessBgBrush");
             MessageBorder.SetResourceReference(BorderBrushProperty,
+                isError ? "LicenseDangerBorderBrush" : "LicenseSuccessBorderBrush");
+            MessageText.SetResourceReference(TextBlock.ForegroundProperty,
                 isError ? "LicenseDangerBrush" : "LicenseSuccessBrush");
         }
 

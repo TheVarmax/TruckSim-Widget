@@ -126,7 +126,11 @@ namespace ETSOverlay
             dict["AccentForegroundBrush"] = luminance > 0.179 ? Brushes.Black : Brushes.White;
             dict["AccentHoverTintBrush"] = luminance > 0.179 ? Brushes.White : Brushes.Black;
             dict["LicenseSuccessBrush"] = CreateBrush("#76D891");
+            dict["LicenseSuccessBgBrush"] = CreateBrush("#2476D891");
+            dict["LicenseSuccessBorderBrush"] = CreateBrush("#5976D891");
             dict["LicenseDangerBrush"] = CreateBrush("#FF8791");
+            dict["LicenseDangerBgBrush"] = CreateBrush("#24FF8791");
+            dict["LicenseDangerBorderBrush"] = CreateBrush("#59FF8791");
 
             SolidColorBrush GetCardAccent(string cardName, SolidColorBrush standardBrush)
             {

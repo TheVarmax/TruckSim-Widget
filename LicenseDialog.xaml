@@ -139,7 +139,9 @@
             <TextBlock x:Name="TitleBlock" Text="Supporter" FontSize="16" FontWeight="Bold" Margin="0,0,0,15"/>
 
             <!-- INLINE MESSAGE AREA -->
-            <Border x:Name="MessageBorder" Background="{DynamicResource CardBackgroundBrush}" BorderThickness="3,0,0,0" Grid.Row="1" CornerRadius="{DynamicResource CardCornerRadius}" Padding="12" Margin="0,0,0,15" Visibility="Collapsed">
+            <Border x:Name="MessageBorder" Background="{DynamicResource LicenseSuccessBgBrush}"
+                    BorderBrush="{DynamicResource LicenseSuccessBorderBrush}" BorderThickness="1"
+                    Grid.Row="1" CornerRadius="{DynamicResource CardCornerRadius}" Padding="12,10" Margin="0,0,0,15" Visibility="Collapsed">
                 <TextBlock x:Name="MessageText" TextWrapping="Wrap" FontSize="12" FontWeight="SemiBold"/>
             </Border>
 
