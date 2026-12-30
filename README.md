@@ -114,13 +114,13 @@ Supporter status unlocks additional customization, convenience tools, and extend
 | Active delivery recovery | ✅ | ✅ |
 | Auto-hide | ✅ | ✅ |
 | Speed warnings | ✅ | ✅ |
-| Speed Limiter | ❌ | ✅ |
 | Automatic updates | ✅ | ✅ |
 | English & Ukrainian | ✅ | ✅ |
-| Trip Logbook | Last 5 trips | Unlimited |
 | Essential trip details | ✅ | ✅ |
+| Trip Logbook | Last 5 trips | Unlimited |
 | Extended trip statistics | ❌ | ✅ |
 | Trip Logbook export (CSV & JSON) | ❌ | ✅ |
+| Speed Limiter | ❌ | ✅ |
 | HUD Mode | ❌ | ✅ |
 | Custom UI Mode & themes | ❌ | ✅ |
 | Cloud Sync | ❌ | ✅ |
@@ -163,6 +163,9 @@ TruckSim Widget does not support:
 > **System Requirement:** [.NET 8 Desktop Runtime](https://dotnet.microsoft.com/download/dotnet/8.0) is required to run the installer and the widget.
 
 ### Installation
+
+> [!NOTE]
+> With default settings, Windows may show a warning or block the installer from running because it has no digital signature.
 
 1. **Download:** Get `TruckSimWidgetSetup-<version>.exe` from the [latest release](https://github.com/TheVarmax/TruckSim-Widget/releases/latest).
 2. **Run setup:** Launch the installer. It automatically detects Euro Truck Simulator 2 and American Truck Simulator. If a game is not detected automatically, you can select its folder manually.
