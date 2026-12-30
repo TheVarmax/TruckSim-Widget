@@ -4,11 +4,11 @@
     <TargetFramework>net8.0-windows</TargetFramework>
     <RootNamespace>TruckSim_Widget</RootNamespace>
     <AssemblyName>TruckSim Widget</AssemblyName>
-    <Version>1.6.15</Version>
-    <AssemblyVersion>1.6.15.0</AssemblyVersion>
-    <FileVersion>1.6.15.0</FileVersion>
-    <InformationalVersion>1.6.15</InformationalVersion>
-    <EnableTruckSimPublicDesktopActivation Condition="'$(EnableTruckSimPublicDesktopActivation)' == ''">false</EnableTruckSimPublicDesktopActivation>
+    <Version>1.6.16</Version>
+    <AssemblyVersion>1.6.16.0</AssemblyVersion>
+    <FileVersion>1.6.16.0</FileVersion>
+    <InformationalVersion>1.6.16</InformationalVersion>
+    <EnableTruckSimPublicDesktopActivation Condition="'$(EnableTruckSimPublicDesktopActivation)' == ''">true</EnableTruckSimPublicDesktopActivation>
     <DefineConstants Condition="'$(EnableTruckSimPublicDesktopActivation)' == 'true'">$(DefineConstants);TRUCKSIM_PUBLIC_DESKTOP_ACTIVATION</DefineConstants>
     <Nullable>enable</Nullable>
     <ImplicitUsings>enable</ImplicitUsings>

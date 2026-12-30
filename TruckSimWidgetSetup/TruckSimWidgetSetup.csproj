@@ -6,7 +6,7 @@
     <RootNamespace>TruckSimWidgetSetup</RootNamespace>
     <AssemblyName>TruckSimWidgetSetup</AssemblyName>
     <Version>1.6.15</Version>
-    <EnableTruckSimPublicDesktopActivation Condition="'$(EnableTruckSimPublicDesktopActivation)' == ''">false</EnableTruckSimPublicDesktopActivation>
+    <EnableTruckSimPublicDesktopActivation Condition="'$(EnableTruckSimPublicDesktopActivation)' == ''">true</EnableTruckSimPublicDesktopActivation>
     <DefineConstants Condition="'$(EnableTruckSimPublicDesktopActivation)' == 'true'">$(DefineConstants);TRUCKSIM_PUBLIC_DESKTOP_ACTIVATION</DefineConstants>
     <Nullable>enable</Nullable>
     <ImplicitUsings>enable</ImplicitUsings>
