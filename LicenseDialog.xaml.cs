@@ -5,6 +5,8 @@ using System.Threading.Tasks;
 using System.Windows;
 using System.Windows.Automation.Peers;
 using System.Windows.Input;
+using System.Windows.Media;
+using System.Windows.Media.Animation;
 
 namespace ETSOverlay
 {
@@ -14,6 +16,9 @@ namespace ETSOverlay
         private readonly LicenseManager _licenseManager;
         private DesktopActivationClient? _browserActivationClient;
         private bool _browserActivationCapabilityChecked;
+        private CancellationTokenSource? _browserActivationCapabilityCts;
+        private int _browserActivationCapabilityGeneration;
+        private bool _spinnerRunning;
         private System.Threading.CancellationTokenSource? _browserActivationCancellation;
         private bool _browserActivationDialogClosed;
         private BrowserActivationWindowHandoff? _browserHandoff;
@@ -33,7 +38,11 @@ namespace ETSOverlay
             ApplyLocalization();
             
             _licenseManager.OnLicenseChanged += UpdateUI;
-            Loaded += async (_, _) => await LoadDesktopActivationCapabilityAsync();
+            Loaded += async (_, _) =>
+            {
+                if (!_licenseManager.HasConfirmedCurrentDeviceLicense(DateTime.UtcNow))
+                    await LoadDesktopActivationCapabilityAsync();
+            };
         }
 
         private void ApplyLocalization()
@@ -94,6 +103,10 @@ namespace ETSOverlay
         protected override void OnClosed(EventArgs e)
         {
             _browserActivationDialogClosed = true;
+            SetBrowserActivateSpinner(false);
+            _browserActivationCapabilityCts?.Cancel();
+            _browserActivationCapabilityCts?.Dispose();
+            _browserActivationCapabilityCts = null;
             ReleaseBrowserHandoff();
             _browserActivationCancellation?.Cancel();
             _licenseManager.OnLicenseChanged -= UpdateUI;
@@ -181,14 +194,48 @@ namespace ETSOverlay
             await LoadDesktopActivationCapabilityAsync(new DesktopActivationClient(pin));
         }
 
+        private void SetBrowserActivateSpinner(bool active)
+        {
+            if (active)
+            {
+                BtnBrowserActivateSpinner.Visibility = Visibility.Visible;
+                if (!_spinnerRunning)
+                {
+                    var anim = new DoubleAnimation(0, 360, TimeSpan.FromMilliseconds(850))
+                    {
+                        RepeatBehavior = RepeatBehavior.Forever
+                    };
+                    BtnBrowserActivateSpinnerRotate.BeginAnimation(RotateTransform.AngleProperty, anim);
+                    _spinnerRunning = true;
+                }
+            }
+            else
+            {
+                if (_spinnerRunning)
+                {
+                    BtnBrowserActivateSpinnerRotate.BeginAnimation(RotateTransform.AngleProperty, null);
+                    BtnBrowserActivateSpinnerRotate.Angle = 0;
+                    _spinnerRunning = false;
+                }
+                BtnBrowserActivateSpinner.Visibility = Visibility.Collapsed;
+            }
+        }
+
         internal async System.Threading.Tasks.Task LoadDesktopActivationCapabilityAsync(DesktopActivationClient client)
         {
-            using var check = new System.Threading.CancellationTokenSource(TimeSpan.FromSeconds(8));
+            int generation = ++_browserActivationCapabilityGeneration;
+            _browserActivationCapabilityCts?.Cancel();
+            _browserActivationCapabilityCts?.Dispose();
+            var check = new CancellationTokenSource(TimeSpan.FromSeconds(8));
+            _browserActivationCapabilityCts = check;
+
             _browserActivationCapabilityChecked = false;
             _browserActivationClient = null;
             RefreshBrowserActivationEntry();
+
             bool available = await client.IsRolloutAvailableAsync(check.Token);
-            if (_browserActivationDialogClosed) return;
+            if (_browserActivationDialogClosed || generation != _browserActivationCapabilityGeneration) return;
+
             _browserActivationCapabilityChecked = true;
             _browserActivationClient = available ? client : null;
             RefreshBrowserActivationEntry();
@@ -201,14 +248,23 @@ namespace ETSOverlay
 
             var uk = _mainWindow.GetUiLanguage() == "uk";
             bool show = !_licenseManager.HasConfirmedCurrentDeviceLicense(DateTime.UtcNow);
-            bool available = show && _browserActivationClient != null;
+            bool checking = show && !_browserActivationCapabilityChecked;
+            bool available = show && _browserActivationCapabilityChecked && _browserActivationClient != null;
+
             BrowserActivationPanel.Visibility = show ? Visibility.Visible : Visibility.Collapsed;
             BtnBrowserActivate.IsEnabled = available;
-            BtnBrowserActivate.Content = !show ? string.Empty
+            SetBrowserActivateSpinner(checking);
+
+            BtnBrowserActivateText.Text = !show ? string.Empty
+                : checking ? (uk ? "Перевірка доступності…" : "Checking availability…")
                 : available ? (uk ? "Активувати в браузері" : "Activate in browser")
-                : _browserActivationCapabilityChecked
-                    ? (uk ? "Тимчасово недоступно" : "Temporarily unavailable")
-                    : (uk ? "Активувати в браузері" : "Activate in browser");
+                : (uk ? "Тимчасово недоступно" : "Temporarily unavailable");
+
+            BtnBrowserActivate.ToolTip = checking
+                ? (uk ? "Перевіряємо доступність активації через браузер на сервері…" : "Checking browser activation availability with the server…")
+                : (available || !show) ? null
+                : (uk ? "Активація через браузер зараз недоступна на сервері. Ви можете ввести ключ ліцензії вручну." : "Browser activation is currently unavailable on the server. You can enter a license key manually.");
+
             BtnCancelBrowserActivation.Content = uk ? "Скасувати" : "Cancel";
             BrowserActivationProgress.Visibility = Visibility.Collapsed;
         }
@@ -260,7 +316,9 @@ namespace ETSOverlay
             ClearMessage();
             Title = uk ? "TruckSim Widget: очікування браузера" : "TruckSim Widget: Waiting for browser";
             BrowserActivationPanel.Visibility = Visibility.Visible;
-            BtnBrowserActivate.Content = uk ? "Очікуємо відповіді…" : "Waiting for browser…";
+            BtnBrowserActivateText.Text = uk ? "Очікуємо відповіді…" : "Waiting for browser…";
+            SetBrowserActivateSpinner(true);
+            BtnBrowserActivate.ToolTip = null;
             // Disable complete groups, including keyboard editing, Close and the external links.
             // The child controls retain their own normal availability (e.g. Manage depends on Stripe).
             InactivePanel.IsEnabled = ActivePanel.IsEnabled = BtnBrowserActivate.IsEnabled = false;
@@ -442,6 +500,10 @@ namespace ETSOverlay
             BtnDeactivate.IsEnabled = true;
             BtnDeactivate.Content = _mainWindow.GetUiLanguage() == "uk" ? "Деактивувати" : "Deactivate";
             _mainWindow.SaveStatePublic();
+            if (!_browserActivationDialogClosed && !_licenseManager.HasConfirmedCurrentDeviceLicense(DateTime.UtcNow))
+            {
+                _ = LoadDesktopActivationCapabilityAsync();
+            }
         }
         private async void BtnManageSubscription_Click(object sender, RoutedEventArgs e)
         {
