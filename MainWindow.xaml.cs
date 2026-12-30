@@ -6979,7 +6979,7 @@ namespace ETSOverlay
                     SaveState();
                     if (_settingsWindow != null && _settingsWindow.IsLoaded) _settingsWindow.UpdateCloudTab();
                     
-                    var dialog = new CloudSyncConflictDialog();
+                    var dialog = new CloudSyncConflictDialog(GetUiLanguage());
                     dialog.ShowDialog();
                     
                     if (dialog.Result == CloudSyncConflictDialog.ConflictResult.Download)
