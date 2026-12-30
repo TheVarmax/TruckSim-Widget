@@ -493,7 +493,6 @@ namespace ETSOverlay
                 LicenseStatusText.Text = statusText;
                 LicenseStatusText.Foreground = new SolidColorBrush((Color)ColorConverter.ConvertFromString("#43A047")); // Green
                 BtnManageLicense.Content = _isUk ? "Керувати" : "Manage";
-                BtnManageLicense.Width = 88;
             }
             else
             {
@@ -502,7 +501,6 @@ namespace ETSOverlay
                 LicenseStatusText.Text = "Free";
                 LicenseStatusText.Foreground = new SolidColorBrush((Color)ColorConverter.ConvertFromString("#A0A0A0"));
                 BtnManageLicense.Content = _isUk ? "Стати Supporter" : "Become a Supporter";
-                BtnManageLicense.Width = 160;
             }
             
 

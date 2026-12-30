@@ -1168,8 +1168,8 @@
                             </TextBlock>
                             <TextBlock x:Name="LicenseStatusText" Text="Free" Foreground="{DynamicResource MutedTextBrush}" FontSize="12" TextWrapping="Wrap"/>
                         </StackPanel>
-                        <Button x:Name="BtnManageLicense" Grid.Column="1" Width="160" Height="32" Content="Become a Supporter" Margin="0,0,6,0" Padding="10,0" Style="{StaticResource ActionButtonStyle}" Background="#4CAF50" BorderBrush="#4CAF50" Foreground="White" Tag="#5DBB61" VerticalAlignment="Center" Click="BtnManageLicense_Click"/>
-                        <Button x:Name="BtnDonate" Grid.Column="2" Width="112" Height="32" Padding="10,0" VerticalAlignment="Center" Content="💛 Donate" Style="{StaticResource ActionButtonStyle}" Background="#EABF20" BorderBrush="#EABF20" Foreground="Black" FontWeight="Bold" Tag="#F5CB32" Click="BtnDonate_Click"/>
+                        <Button x:Name="BtnManageLicense" Grid.Column="1" MinWidth="88" Height="32" Content="Become a Supporter" Margin="0,0,6,0" Padding="12,0" Style="{StaticResource ActionButtonStyle}" Background="#4CAF50" BorderBrush="#4CAF50" Foreground="White" Tag="#5DBB61" VerticalAlignment="Center" Click="BtnManageLicense_Click"/>
+                        <Button x:Name="BtnDonate" Grid.Column="2" MinWidth="112" Height="32" Padding="12,0" VerticalAlignment="Center" Content="💛 Donate" Style="{StaticResource ActionButtonStyle}" Background="#EABF20" BorderBrush="#EABF20" Foreground="Black" FontWeight="Bold" Tag="#F5CB32" Click="BtnDonate_Click"/>
                     </Grid>
                 </Border>
 

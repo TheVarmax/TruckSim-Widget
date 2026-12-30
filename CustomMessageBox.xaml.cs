@@ -1,5 +1,6 @@
 using System;
 using System.Windows;
+using System.Windows.Controls;
 using System.Windows.Input;
 
 namespace ETSOverlay
@@ -12,42 +13,46 @@ namespace ETSOverlay
         public CustomMessageBox(string message, string title, string yesText, string noText, bool showCheckbox = false, string checkboxText = "")
         {
             InitializeComponent();
-            TitleBlock.Text = title.ToUpper();
-            
+            Title = title;
+            TitleBlock.Text = title;
+
             if (showCheckbox)
             {
                 ChkDontAskAgain.Visibility = Visibility.Visible;
                 ChkDontAskAgain.Content = checkboxText;
             }
-            
-            // Split the message into paragraphs and apply formatting
+
+            // Split the message into paragraphs and apply theme-aware formatting
             var paragraphs = message.Split(new[] { "\n\n" }, StringSplitOptions.None);
             for (int i = 0; i < paragraphs.Length; i++)
             {
-                var tb = new System.Windows.Controls.TextBlock
+                var tb = new TextBlock
                 {
                     Text = paragraphs[i],
                     TextWrapping = TextWrapping.Wrap,
-                    Margin = new Thickness(0, 0, 0, 10),
+                    Margin = i == paragraphs.Length - 1 ? new Thickness(0) : new Thickness(0, 0, 0, 10),
                     FontSize = 13
                 };
 
-                // First paragraph is bolder and white
-                if (i == 0)
+                if (paragraphs.Length == 1)
                 {
-                    tb.Foreground = System.Windows.Media.Brushes.White;
+                    tb.SetResourceReference(TextBlock.ForegroundProperty, "MainTextBrush");
+                    tb.Opacity = 0.85;
+                }
+                else if (i == 0)
+                {
+                    tb.SetResourceReference(TextBlock.ForegroundProperty, "MainTextBrush");
                     tb.FontWeight = FontWeights.SemiBold;
                 }
-                // Last paragraph is faded and italic if there are multiple
-                else if (i == paragraphs.Length - 1 && paragraphs.Length > 1)
+                else if (i == paragraphs.Length - 1)
                 {
-                    tb.Foreground = new System.Windows.Media.SolidColorBrush(System.Windows.Media.Color.FromRgb(160, 160, 160));
+                    tb.SetResourceReference(TextBlock.ForegroundProperty, "MutedTextBrush");
                     tb.FontStyle = FontStyles.Italic;
                 }
-                // Middle paragraphs (like questions) are also white
                 else
                 {
-                    tb.Foreground = System.Windows.Media.Brushes.White;
+                    tb.SetResourceReference(TextBlock.ForegroundProperty, "MainTextBrush");
+                    tb.Opacity = 0.85;
                 }
 
                 MessageContainer.Children.Add(tb);
@@ -67,6 +72,18 @@ namespace ETSOverlay
             }
 
             MouseLeftButtonDown += (s, e) => { if (e.ButtonState == MouseButtonState.Pressed) DragMove(); };
+        }
+
+        protected override void OnPreviewKeyDown(KeyEventArgs e)
+        {
+            base.OnPreviewKeyDown(e);
+            if (e.Key == Key.Escape)
+            {
+                Result = MessageBoxResult.No;
+                IsDontAskAgainChecked = ChkDontAskAgain.IsChecked ?? false;
+                Close();
+                e.Handled = true;
+            }
         }
 
         private void BtnYes_Click(object sender, RoutedEventArgs e)

@@ -270,12 +270,13 @@ public sealed class SettingsVisualReview
 
                         var footer = (FrameworkElement)settings.FindName("SubscriptionFooter");
                         Assert.Equal(72, footer.ActualHeight, 1);
-                        foreach (var (buttonName, width) in new[] { ("BtnManageLicense", 160.0), ("BtnDonate", 112.0) })
+                        foreach (var (buttonName, minWidth) in new[] { ("BtnManageLicense", 88.0), ("BtnDonate", 112.0) })
                         {
                             var button = (FrameworkElement)settings.FindName(buttonName);
-                            Assert.Equal(width, button.ActualWidth, 1);
+                            Assert.True(button.ActualWidth >= minWidth - 0.5, $"{where}: {buttonName} width {button.ActualWidth:0.#} < {minWidth:0.#}");
                             Assert.Equal(32, button.ActualHeight, 1);
                         }
+                        problems.AddRange(FindClippedText(footer).Select(p => $"{where}/SubscriptionFooter: {p}"));
                         if (contentName == "TabAppearanceContent")
                         {
                             foreach (var (leftName, rightName) in new[] {
@@ -395,9 +396,11 @@ public sealed class SettingsVisualReview
                         Pump();
                         Assert.True(((ToggleButton)settings.FindName("AutostartShowToggle")).IsEnabled);
                         Assert.True(((ToggleButton)settings.FindName("AutostartHideToggle")).IsEnabled);
-                        Assert.Equal(88, ((Button)settings.FindName("BtnManageLicense")).ActualWidth, 1);
+                        Assert.True(((Button)settings.FindName("BtnManageLicense")).ActualWidth >= 87.5);
+                        Assert.True(((Button)settings.FindName("BtnDonate")).ActualWidth >= 111.5);
                         var subscriptionText = (TextBlock)settings.FindName("LicenseStatusText");
                         Assert.True(subscriptionText.ActualHeight < 20, "The subscription expiry must fit on one line.");
+                        problems.AddRange(FindClippedText((FrameworkElement)settings.FindName("SubscriptionFooter")).Select(p => $"{lang}-supporter/SubscriptionFooter: {p}"));
                         var panel = (FrameworkElement)settings.FindName("AutostartPanel");
                         problems.AddRange(FindClippedText(panel).Select(p => $"{lang}-supporter/AutostartPanel: {p}"));
                         if (outDir.Length > 0)
