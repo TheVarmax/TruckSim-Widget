@@ -42,6 +42,17 @@ namespace ETSOverlay
         private Task? _heartbeatLoopTask;
         private volatile bool _isShutDown = false;
         private volatile bool _isRegistered = false;
+        private volatile bool _immediateHeartbeatRequested = false;
+        private long _lastHeartbeatSentTick = 0;
+        private const long HeartbeatIntervalMs = 30_000;
+        internal int EventFlushDebounceMs { get; set; } = 1500;
+        private Timer? _eventFlushTimer;
+        private readonly object _flushTimerLock = new();
+
+        private string _launchReason = "manual";
+        private string _uiMode = "full";
+        private bool _hiddenInTray = false;
+        private int _startupEventRecorded = 0;
 
         private ClientStateInfo _currentLiveState = new();
 
@@ -362,7 +373,43 @@ namespace ETSOverlay
 
         #region Presence Lifecycle & Heartbeat Loop
 
-        public void TriggerImmediateSync()
+        public void SetStartupContext(string launchReason, string uiMode, bool hiddenInTray)
+        {
+            lock (_stateLock)
+            {
+                if (!string.IsNullOrWhiteSpace(launchReason)) _launchReason = launchReason.Trim();
+                if (!string.IsNullOrWhiteSpace(uiMode)) _uiMode = uiMode.Trim();
+                _hiddenInTray = hiddenInTray;
+            }
+        }
+
+        public void EnsureStartupEventRecorded()
+        {
+            if (_isShutDown) return;
+            if (Interlocked.CompareExchange(ref _startupEventRecorded, 1, 0) != 0) return;
+
+            string launchReason;
+            string uiMode;
+            bool hiddenInTray;
+            lock (_stateLock)
+            {
+                launchReason = _launchReason;
+                uiMode = _uiMode;
+                hiddenInTray = _hiddenInTray;
+            }
+
+            var osInfo = GetOsInfo();
+            RecordEvent("widget_started", "TruckSim Widget started", new Dictionary<string, object>
+            {
+                ["launchReason"] = launchReason,
+                ["uiMode"] = uiMode,
+                ["hiddenInTray"] = hiddenInTray,
+                ["os"] = osInfo.Name ?? "Windows",
+                ["architecture"] = RuntimeInformation.OSArchitecture.ToString()
+            });
+        }
+
+        private void ReleaseWakeSignal()
         {
             try
             {
@@ -375,19 +422,54 @@ namespace ETSOverlay
             catch (SemaphoreFullException) { }
         }
 
+        private void ScheduleEventFlush()
+        {
+            lock (_flushTimerLock)
+            {
+                if (_isShutDown) return;
+
+                if (EventFlushDebounceMs <= 0)
+                {
+                    ReleaseWakeSignal();
+                    return;
+                }
+
+                if (_eventFlushTimer == null)
+                {
+                    _eventFlushTimer = new Timer(_ =>
+                    {
+                        if (!_isShutDown) ReleaseWakeSignal();
+                    }, null, EventFlushDebounceMs, Timeout.Infinite);
+                }
+                else
+                {
+                    _eventFlushTimer.Change(EventFlushDebounceMs, Timeout.Infinite);
+                }
+            }
+        }
+
+        public void TriggerImmediateSync()
+        {
+            _immediateHeartbeatRequested = true;
+            ReleaseWakeSignal();
+        }
+
         public void Start()
         {
             lock (_stateLock)
             {
                 if (_heartbeatLoopTask != null && !_heartbeatLoopTask.IsCompleted)
                 {
+                    EnsureStartupEventRecorded();
                     TriggerImmediateSync();
                     return;
                 }
 
                 _isShutDown = false;
+                _lastHeartbeatSentTick = 0;
                 _heartbeatCts?.Dispose();
                 _heartbeatCts = new CancellationTokenSource();
+                EnsureStartupEventRecorded();
                 _heartbeatLoopTask = Task.Run(() => HeartbeatLoopAsync(_heartbeatCts.Token));
             }
         }
@@ -420,49 +502,59 @@ namespace ETSOverlay
                             regRes.Error?.Contains("registered", StringComparison.OrdinalIgnoreCase) == true))
                         {
                             _isRegistered = true;
-                            RecordEvent("widget_started", "TruckSim Widget started");
                         }
                     }
 
                     await FlushEventsInternalAsync(token, ct);
 
-                    ClientStateInfo stateSnapshot;
-                    lock (_stateLock)
+                    bool shouldSendHeartbeat = _immediateHeartbeatRequested
+                        || _lastHeartbeatSentTick == 0
+                        || (Environment.TickCount64 - _lastHeartbeatSentTick) >= HeartbeatIntervalMs;
+
+                    if (shouldSendHeartbeat)
                     {
-                        stateSnapshot = new ClientStateInfo
+                        _immediateHeartbeatRequested = false;
+
+                        ClientStateInfo stateSnapshot;
+                        lock (_stateLock)
                         {
-                            GameRunning = _currentLiveState.GameRunning,
-                            Game = _currentLiveState.Game,
-                            GameVersion = _currentLiveState.GameVersion,
-                            TelemetryConnected = _currentLiveState.TelemetryConnected,
-                            TrucksBookConnected = _currentLiveState.TrucksBookConnected,
-                            TrackingActive = _currentLiveState.TrackingActive,
-                            RecordingActive = _currentLiveState.RecordingActive,
-                            SyncActive = _currentLiveState.SyncActive
+                            stateSnapshot = new ClientStateInfo
+                            {
+                                GameRunning = _currentLiveState.GameRunning,
+                                Game = _currentLiveState.Game,
+                                GameVersion = _currentLiveState.GameVersion,
+                                TelemetryConnected = _currentLiveState.TelemetryConnected,
+                                TrucksBookConnected = _currentLiveState.TrucksBookConnected,
+                                TrackingActive = _currentLiveState.TrackingActive,
+                                RecordingActive = _currentLiveState.RecordingActive,
+                                SyncActive = _currentLiveState.SyncActive
+                            };
+                        }
+
+                        var hbReq = new ClientHeartbeatRequest
+                        {
+                            AppVersion = GetAppVersion(),
+                            State = stateSnapshot
                         };
-                    }
 
-                    var hbReq = new ClientHeartbeatRequest
-                    {
-                        AppVersion = GetAppVersion(),
-                        State = stateSnapshot
-                    };
+                        var hbRes = await _client.SendHeartbeatAsync(token, hbReq, ct);
+                        _lastHeartbeatSentTick = Environment.TickCount64;
 
-                    var hbRes = await _client.SendHeartbeatAsync(token, hbReq, ct);
-                    if (hbRes != null)
-                    {
-                        if (hbRes.Success)
+                        if (hbRes != null)
                         {
-                            _isRegistered = true;
-                        }
-                        else if (hbRes.Error == "device_offline")
-                        {
-                            _isRegistered = false;
-                            TriggerImmediateSync();
-                        }
-                        else if (hbRes.Error == "device_inactive" || hbRes.Error == "device_blocked" || hbRes.Error == "license_inactive")
-                        {
-                            _isRegistered = false;
+                            if (hbRes.Success)
+                            {
+                                _isRegistered = true;
+                            }
+                            else if (hbRes.Error == "device_offline")
+                            {
+                                _isRegistered = false;
+                                TriggerImmediateSync();
+                            }
+                            else if (hbRes.Error == "device_inactive" || hbRes.Error == "device_blocked" || hbRes.Error == "license_inactive")
+                            {
+                                _isRegistered = false;
+                            }
                         }
                     }
                 }
@@ -479,9 +571,19 @@ namespace ETSOverlay
                     if (acquired) _syncLock.Release();
                 }
 
+                TimeSpan waitDuration = TimeSpan.FromMilliseconds(HeartbeatIntervalMs);
+                if (_lastHeartbeatSentTick != 0)
+                {
+                    long elapsedMs = Environment.TickCount64 - _lastHeartbeatSentTick;
+                    long remainingMs = HeartbeatIntervalMs - elapsedMs;
+                    if (remainingMs < 1000) remainingMs = 1000;
+                    if (remainingMs > HeartbeatIntervalMs) remainingMs = HeartbeatIntervalMs;
+                    waitDuration = TimeSpan.FromMilliseconds(remainingMs);
+                }
+
                 try
                 {
-                    await _wakeSignal.WaitAsync(TimeSpan.FromSeconds(30), ct);
+                    await _wakeSignal.WaitAsync(waitDuration, ct);
                 }
                 catch (OperationCanceledException)
                 {
@@ -494,10 +596,20 @@ namespace ETSOverlay
         {
             if (_isShutDown) return;
 
+            lock (_flushTimerLock)
+            {
+                try
+                {
+                    _eventFlushTimer?.Dispose();
+                }
+                catch { }
+                _eventFlushTimer = null;
+            }
+
             try
             {
                 _heartbeatCts?.Cancel();
-                TriggerImmediateSync();
+                ReleaseWakeSignal();
             }
             catch { }
 
@@ -512,6 +624,7 @@ namespace ETSOverlay
                 {
                     _isShutDown = true;
                     _isRegistered = false;
+                    Interlocked.Exchange(ref _startupEventRecorded, 0);
                     return;
                 }
             }
@@ -522,6 +635,7 @@ namespace ETSOverlay
 
                 _isShutDown = true;
                 _isRegistered = false;
+                Interlocked.Exchange(ref _startupEventRecorded, 0);
 
                 string token = DeviceTokenStorage.LoadToken();
                 if (string.IsNullOrWhiteSpace(token)) return;
@@ -580,10 +694,13 @@ namespace ETSOverlay
         {
             if (_isShutDown) return;
 
-            Dictionary<string, object>? safeMeta = null;
+            var safeMeta = new Dictionary<string, object>
+            {
+                ["appVersion"] = GetAppVersion()
+            };
+
             if (metadata != null && metadata.Count > 0)
             {
-                safeMeta = new Dictionary<string, object>();
                 foreach (var kvp in metadata)
                 {
                     string k = kvp.Key.ToLowerInvariant();
@@ -592,11 +709,26 @@ namespace ETSOverlay
 
                     if (kvp.Value is string s)
                     {
-                        safeMeta[kvp.Key] = s.Length > 200 ? s.Substring(0, 200) : s;
+                        if (s.Length > 0)
+                        {
+                            safeMeta[kvp.Key] = s.Length > 200 ? s.Substring(0, 200) : s;
+                        }
                     }
-                    else if (kvp.Value is int or long or float or double or bool)
+                    else if (kvp.Value is int or long or uint or ulong or short or ushort or byte or float or double or decimal or bool)
                     {
                         safeMeta[kvp.Key] = kvp.Value;
+                    }
+                    else if (kvp.Value is DateTime dt)
+                    {
+                        safeMeta[kvp.Key] = dt.ToUniversalTime().ToString("o");
+                    }
+                    else if (kvp.Value is DateTimeOffset dto)
+                    {
+                        safeMeta[kvp.Key] = dto.ToUniversalTime().ToString("o");
+                    }
+                    else if (kvp.Value is Enum e)
+                    {
+                        safeMeta[kvp.Key] = e.ToString();
                     }
                 }
             }
@@ -606,7 +738,7 @@ namespace ETSOverlay
                 Type = type,
                 Timestamp = DateTime.UtcNow.ToString("o"),
                 Message = message != null && message.Length > 256 ? message.Substring(0, 256) : message,
-                Metadata = safeMeta
+                Metadata = safeMeta.Count > 0 ? safeMeta : null
             };
 
             lock (_eventLock)
@@ -620,7 +752,7 @@ namespace ETSOverlay
 
             if (type != "widget_started")
             {
-                TriggerImmediateSync();
+                ScheduleEventFlush();
             }
         }
 

@@ -140,6 +140,7 @@ namespace ETSOverlay
         private string _tripTruckName = "";
         private float _tripPlannedDistKm;
         private bool _tripTrackingActive = false;
+        private HashSet<string>? _reportedDeliveredTripIds;
         private float _tripTruckDamage;
         private float _tripTrailerDamage;
         private float _tripCargoDamage;
@@ -642,6 +643,11 @@ namespace ETSOverlay
 
             LoadState();
             SyncLicenseEvents();
+            ClientPresenceService.Instance.SetStartupContext(
+                LaunchContext.Current.ToString().ToLowerInvariant(),
+                _uiMode,
+                _hiddenInTray);
+            ClientPresenceService.Instance.EnsureStartupEventRecorded();
             LoadGameState(GameType.Ets);
             LoadGameState(GameType.Ats);
             // Deliveries whose trip could not be written to the logbook last time.
@@ -826,9 +832,9 @@ namespace ETSOverlay
                 Dispatcher.BeginInvoke(new Action(() => _ = ShowUpdateSuccessIfUpdatedAsync()), DispatcherPriority.ApplicationIdle);
             }
 
-            if (_hiddenInTray)
+            if (_uiMode == "hud" || _hiddenInTray)
             {
-                // Started in the tray: the window is never loaded, so start what Loaded would start.
+                // Started in HUD mode or in the tray: the main window may never load, so start what Loaded would start.
                 Dispatcher.BeginInvoke(new Action(() => ClientPresenceService.Instance.Start()), DispatcherPriority.ApplicationIdle);
             }
             _trayReady = true;
@@ -1081,6 +1087,47 @@ namespace ETSOverlay
                     WriteLog($"[LOGBOOK] Error preparing trip: {ex.Message}");
                 }
             }
+            else if (_tripTrackingActive || _cargoWasLoaded)
+            {
+                var skipReasons = new List<string>();
+                if (!_tripTrackingActive) skipReasons.Add("tracking_inactive");
+                if (!_cargoWasLoaded) skipReasons.Add("cargo_not_loaded");
+                if (jobDrivenDistance <= 0) skipReasons.Add("zero_distance");
+                if (string.IsNullOrWhiteSpace(_tripOrigin)) skipReasons.Add("missing_origin");
+                if (string.IsNullOrWhiteSpace(_tripDestination)) skipReasons.Add("missing_destination");
+
+                string fallbackKey = $"skip:{CurrentLastJobId}:{_tripOrigin}:{_tripDestination}:{Math.Round(_jobDrivenKm, 1)}";
+                if ((_reportedDeliveredTripIds ??= new(StringComparer.Ordinal)).Add(fallbackKey))
+                {
+                    string originText = string.IsNullOrWhiteSpace(_tripOrigin) ? "" : GetLocalizedCity(_tripOrigin);
+                    string destinationText = string.IsNullOrWhiteSpace(_tripDestination) ? "" : GetLocalizedCity(_tripDestination);
+                    string message = !string.IsNullOrWhiteSpace(originText) && !string.IsNullOrWhiteSpace(destinationText)
+                        ? $"Trip delivered: {originText} -> {destinationText}"
+                        : "Trip delivered";
+
+                    try
+                    {
+                        ClientPresenceService.Instance.RecordEvent("trip_delivered", message, new()
+                        {
+                            ["game"] = _currentGame == GameType.Ats ? "ats" : "ets2",
+                            ["gameVersion"] = _currentGameVersion ?? "",
+                            ["origin"] = originText,
+                            ["destination"] = destinationText,
+                            ["cargo"] = _tripCargoName,
+                            ["distanceKm"] = Math.Round(_jobDrivenKm, 1),
+                            ["income"] = _tripIncome,
+                            ["playMode"] = _tripPlayMode,
+                            ["savedToLogbook"] = false,
+                            ["logbookStatus"] = "skipped",
+                            ["skipReason"] = string.Join(",", skipReasons),
+                            ["trackingActive"] = _tripTrackingActive,
+                            ["cargoWasLoaded"] = _cargoWasLoaded,
+                            ["trucksBookConnected"] = _isTbRunning
+                        });
+                    }
+                    catch (Exception ex) { WriteLog($"[LOGBOOK] Skipped delivery event not recorded: {ex.Message}"); }
+                }
+            }
             _deliveryTimer.Reset();
             _tripTrackingActive = false;
             _tripMaxSpeedKmh = 0f;
@@ -1175,20 +1222,12 @@ namespace ETSOverlay
                 if (result == TripSaveResult.Saved)
                 {
                     WriteLog($"[LOGBOOK] Trip saved: {trip.Origin} -> {trip.Destination}, {trip.DistanceKm:F1} km, {trip.Duration}");
-                    try
-                    {
-                        ClientPresenceService.Instance.RecordEvent("trip_delivered", $"Trip delivered: {trip.Origin} -> {trip.Destination}", new()
-                        {
-                            ["distanceKm"] = Math.Round(trip.DistanceKm, 1),
-                            ["activeDurationSeconds"] = (int)trip.Duration.TotalSeconds,
-                            ["game"] = trip.GameType?.ToLowerInvariant() ?? "ets2"
-                        });
-                    }
-                    catch (Exception ex) { WriteLog($"[LOGBOOK] Event not recorded: {ex.Message}"); }
+                    RecordTripDeliveredEvent(trip, savedToLogbook: true, logbookStatus: "saved");
                 }
                 else
                 {
                     WriteLog($"[LOGBOOK] Trip is already in the logbook: {trip.Origin} -> {trip.Destination}");
+                    RecordTripDeliveredEvent(trip, savedToLogbook: false, logbookStatus: "duplicate");
                 }
 
                 GameType game = kvp.Key.StartsWith("ats:", StringComparison.Ordinal) ? GameType.Ats : GameType.Ets;
@@ -1201,6 +1240,44 @@ namespace ETSOverlay
             {
                 SaveGameState(GameType.Ets);
                 SaveGameState(GameType.Ats);
+            }
+        }
+
+        private void RecordTripDeliveredEvent(TripRecord trip, bool savedToLogbook, string logbookStatus)
+        {
+            if (!string.IsNullOrWhiteSpace(trip.Id) && !(_reportedDeliveredTripIds ??= new(StringComparer.Ordinal)).Add(trip.Id))
+                return;
+
+            try
+            {
+                string gameCode = string.Equals(trip.GameType, "ATS", StringComparison.OrdinalIgnoreCase) ? "ats" : "ets2";
+                string truck = $"{trip.TruckBrand} {trip.TruckName}".Trim();
+
+                ClientPresenceService.Instance.RecordEvent("trip_delivered", $"Trip delivered: {trip.Origin} -> {trip.Destination}", new()
+                {
+                    ["game"] = gameCode,
+                    ["gameVersion"] = _currentGameVersion ?? "",
+                    ["origin"] = trip.Origin ?? "",
+                    ["destination"] = trip.Destination ?? "",
+                    ["cargo"] = trip.CargoName ?? "",
+                    ["distanceKm"] = Math.Round(trip.DistanceKm, 1),
+                    ["activeDurationSeconds"] = (int)trip.Duration.TotalSeconds,
+                    ["avgSpeedKmh"] = Math.Round(trip.AverageSpeedKmh, 1),
+                    ["maxSpeedKmh"] = trip.MaxSpeedKmh,
+                    ["income"] = trip.Income,
+                    ["finesTotal"] = trip.FinesTotal ?? 0,
+                    ["truck"] = truck,
+                    ["playMode"] = trip.PlayMode ?? "",
+                    ["truckDamagePct"] = Math.Round(trip.TruckDamagePercent, 1),
+                    ["trailerDamagePct"] = Math.Round(trip.TrailerDamagePercent, 1),
+                    ["cargoDamagePct"] = Math.Round(trip.CargoDamagePercent, 1),
+                    ["savedToLogbook"] = savedToLogbook,
+                    ["logbookStatus"] = logbookStatus
+                });
+            }
+            catch (Exception ex)
+            {
+                WriteLog($"[LOGBOOK] Event not recorded: {ex.Message}");
             }
         }
 
@@ -1351,28 +1428,6 @@ namespace ETSOverlay
 
             if (ShouldProcessTelemetry(updated, data.SdkActive, isGameOnline))
             {
-                if (!isGameOnline && data.SdkActive)
-                {
-                    _sdkWasConnected = true;
-                    WriteLog("Game telemetry CONNECTED");
-                    _needsLocationCheck = true;
-                    ClientPresenceService.Instance.RecordEvent("telemetry_connected", "Game telemetry connected");
-                }
-                else if (isGameOnline && !data.SdkActive)
-                {
-                    SpeedLimiterService.Instance.ReleaseBrake();
-                    WriteLog("Game telemetry DISCONNECTED (SdkActive = false)");
-                    if (_cargoWasLoaded || !string.IsNullOrWhiteSpace(CurrentLastJobId) || jobDrivenDistance > 0)
-                    {
-                        SaveJobState();
-                        SaveGameState(_currentGame);
-                    }
-                    ResetDisplay(false);
-                    ClientPresenceService.Instance.RecordEvent("telemetry_disconnected", "Game telemetry disconnected");
-                }
-                isGameOnline = data.SdkActive;
-                isPaused = data.Paused;
-
                 if (_currentGame == GameType.Ets)
                 {
                     _currentGameVersion = ClientPresenceService.Instance.Ets2Version;
@@ -1385,6 +1440,46 @@ namespace ETSOverlay
                 {
                     _currentGameVersion = $"{data.GameVersion.Major}.{data.GameVersion.Minor}";
                 }
+
+                string gameCode = _currentGame == GameType.Ats ? "ats" : "ets2";
+
+                if (!isGameOnline && data.SdkActive)
+                {
+                    _sdkWasConnected = true;
+                    WriteLog("Game telemetry CONNECTED");
+                    _needsLocationCheck = true;
+                    ClientPresenceService.Instance.RecordEvent("telemetry_connected", "Game telemetry connected", new()
+                    {
+                        ["game"] = gameCode,
+                        ["gameVersion"] = _currentGameVersion ?? "",
+                        ["paused"] = data.Paused,
+                        ["onJob"] = data.SpecialEventsValues?.OnJob ?? false,
+                        ["trucksBookConnected"] = _isTbRunning
+                    });
+                }
+                else if (isGameOnline && !data.SdkActive)
+                {
+                    SpeedLimiterService.Instance.ReleaseBrake();
+                    WriteLog("Game telemetry DISCONNECTED (SdkActive = false)");
+                    if (_cargoWasLoaded || !string.IsNullOrWhiteSpace(CurrentLastJobId) || jobDrivenDistance > 0)
+                    {
+                        SaveJobState();
+                        SaveGameState(_currentGame);
+                    }
+                    bool trackingWasActive = _tripTrackingActive;
+                    bool cargoWasLoaded = _cargoWasLoaded;
+                    ResetDisplay(false);
+                    ClientPresenceService.Instance.RecordEvent("telemetry_disconnected", "Game telemetry disconnected", new()
+                    {
+                        ["reason"] = "sdk_inactive",
+                        ["game"] = gameCode,
+                        ["gameVersion"] = _currentGameVersion ?? "",
+                        ["trackingWasActive"] = trackingWasActive,
+                        ["cargoLoaded"] = cargoWasLoaded
+                    });
+                }
+                isGameOnline = data.SdkActive;
+                isPaused = data.Paused;
 
                 if (isGameOnline && data.TruckValues.CurrentValues.DashboardValues.Odometer > 0)
                 {
@@ -2182,20 +2277,49 @@ namespace ETSOverlay
             EvaluateTrayAutomation(isGameRunning);
 
             var selected = SelectGame(isEtsRunning, isAtsRunning, _currentGame);
+            GameType previousGame = _currentGame;
             SetCurrentGame(selected);
+
+            string? runningGameVersion = null;
+            if (selected == GameType.Ets)
+            {
+                runningGameVersion = ClientPresenceService.Instance.Ets2Version ?? _currentGameVersion;
+            }
+            else if (selected == GameType.Ats)
+            {
+                runningGameVersion = ClientPresenceService.Instance.AtsVersion ?? _currentGameVersion;
+            }
+
             if (isGameRunning != _wasGameRunning)
             {
                 if (isGameRunning)
                 {
                     ClientPresenceService.Instance.RecordEvent("game_started", $"Game started: {_currentGame}", new()
                     {
-                        ["game"] = selected == GameType.Ats ? "ats" : "ets2"
+                        ["game"] = selected == GameType.Ats ? "ats" : "ets2",
+                        ["gameVersion"] = runningGameVersion ?? "",
+                        ["trucksBookConnected"] = _isTbRunning,
+                        ["uiMode"] = _uiMode
                     });
                 }
                 else
                 {
-                    ClientPresenceService.Instance.RecordEvent("game_stopped", "Game stopped");
-                    ClientPresenceService.Instance.RecordEvent("telemetry_disconnected", "Game closed");
+                    string prevGameCode = previousGame == GameType.Ats ? "ats" : (previousGame == GameType.Ets ? "ets2" : "unknown");
+                    ClientPresenceService.Instance.RecordEvent("game_stopped", "Game stopped", new()
+                    {
+                        ["game"] = prevGameCode,
+                        ["telemetryWasConnected"] = isGameOnline,
+                        ["trackingWasActive"] = _tripTrackingActive,
+                        ["trucksBookConnected"] = _isTbRunning
+                    });
+                    ClientPresenceService.Instance.RecordEvent("telemetry_disconnected", "Game closed", new()
+                    {
+                        ["reason"] = "game_closed",
+                        ["game"] = prevGameCode,
+                        ["telemetryWasConnected"] = isGameOnline,
+                        ["trackingWasActive"] = _tripTrackingActive,
+                        ["cargoLoaded"] = _cargoWasLoaded
+                    });
                 }
                 _wasGameRunning = isGameRunning;
             }
@@ -2230,24 +2354,27 @@ namespace ETSOverlay
             if (_isTbRunning != wasTbRunning)
             {
                 WriteLog($"TrucksBook running status changed to: {_isTbRunning}");
+                string currentGameCode = selected == GameType.Ats ? "ats" : (isEtsRunning ? "ets2" : "none");
                 if (_isTbRunning)
                 {
-                    ClientPresenceService.Instance.RecordEvent("trucksbook_connected", "TrucksBook client connected");
+                    ClientPresenceService.Instance.RecordEvent("trucksbook_connected", "TrucksBook client connected", new()
+                    {
+                        ["gameRunning"] = isGameRunning,
+                        ["game"] = currentGameCode,
+                        ["telemetryConnected"] = isGameOnline,
+                        ["recordingBroken"] = _isRecordingBroken
+                    });
                 }
                 else
                 {
-                    ClientPresenceService.Instance.RecordEvent("trucksbook_disconnected", "TrucksBook client disconnected");
+                    ClientPresenceService.Instance.RecordEvent("trucksbook_disconnected", "TrucksBook client disconnected", new()
+                    {
+                        ["gameRunning"] = isGameRunning,
+                        ["game"] = currentGameCode,
+                        ["telemetryConnected"] = isGameOnline,
+                        ["recordingBroken"] = _isRecordingBroken
+                    });
                 }
-            }
-
-            string? runningGameVersion = null;
-            if (selected == GameType.Ets)
-            {
-                runningGameVersion = ClientPresenceService.Instance.Ets2Version ?? _currentGameVersion;
-            }
-            else if (selected == GameType.Ats)
-            {
-                runningGameVersion = ClientPresenceService.Instance.AtsVersion ?? _currentGameVersion;
             }
 
             ClientPresenceService.Instance.UpdateLiveState(s =>

@@ -345,5 +345,195 @@ namespace TruckSimWidget.Tests
                 DeviceTokenStorage.CustomStoragePath = null;
             }
         }
+
+        [Fact]
+        public async Task Start_RecordsWidgetStartedWithMetadata_EvenWhenRegisterFailsAndHeartbeatRecovers()
+        {
+            var mock = new MockCloudClient();
+            var capturedEvents = new List<ClientDiagnosticEvent>();
+            mock.RegisterHandler = (tok, req) => new ClientApiResponse { Success = false, Error = "network_error" };
+            mock.HeartbeatHandler = (tok, req) => new ClientApiResponse { Success = true };
+            mock.EventsHandler = (tok, req) =>
+            {
+                lock (capturedEvents) capturedEvents.AddRange(req.Events);
+                return new ClientApiResponse { Success = true };
+            };
+
+            string tempTokenFile = Path.Combine(Path.GetTempPath(), $"tsw_test_token_{Guid.NewGuid():N}.dat");
+            DeviceTokenStorage.CustomStoragePath = tempTokenFile;
+
+            try
+            {
+                DeviceTokenStorage.SaveToken("test_token_startup_recover");
+                var service = new ClientPresenceService(mock);
+                service.SetStartupContext("autostart", "hud", true);
+                service.Start();
+
+                var sw = System.Diagnostics.Stopwatch.StartNew();
+                while (sw.ElapsedMilliseconds < 1500 && (mock.HeartbeatCalls == 0 || mock.EventsCalls == 0))
+                {
+                    await Task.Delay(20);
+                }
+
+                await service.ShutdownAsync("test");
+
+                var started = Assert.Single(capturedEvents, e => e.Type == "widget_started");
+                Assert.NotNull(started.Metadata);
+                Assert.True(started.Metadata.ContainsKey("appVersion"));
+                Assert.Equal("autostart", started.Metadata["launchReason"]);
+                Assert.Equal("hud", started.Metadata["uiMode"]);
+                Assert.Equal(true, started.Metadata["hiddenInTray"]);
+                Assert.True(started.Metadata.ContainsKey("os"));
+                Assert.True(started.Metadata.ContainsKey("architecture"));
+            }
+            finally
+            {
+                DeviceTokenStorage.DeleteToken();
+                DeviceTokenStorage.CustomStoragePath = null;
+            }
+        }
+
+        [Fact]
+        public async Task ReregisterAfterDeviceOffline_DoesNotDuplicateWidgetStarted()
+        {
+            var mock = new MockCloudClient();
+            var capturedEvents = new List<ClientDiagnosticEvent>();
+            int hbCount = 0;
+            mock.HeartbeatHandler = (tok, req) =>
+            {
+                hbCount++;
+                return hbCount == 1
+                    ? new ClientApiResponse { Success = false, Error = "device_offline" }
+                    : new ClientApiResponse { Success = true };
+            };
+            mock.EventsHandler = (tok, req) =>
+            {
+                lock (capturedEvents) capturedEvents.AddRange(req.Events);
+                return new ClientApiResponse { Success = true };
+            };
+
+            string tempTokenFile = Path.Combine(Path.GetTempPath(), $"tsw_test_token_{Guid.NewGuid():N}.dat");
+            DeviceTokenStorage.CustomStoragePath = tempTokenFile;
+
+            try
+            {
+                DeviceTokenStorage.SaveToken("test_token_rereg_dedup");
+                var service = new ClientPresenceService(mock);
+                service.Start();
+
+                var sw = System.Diagnostics.Stopwatch.StartNew();
+                while (sw.ElapsedMilliseconds < 2000 && (mock.RegisterCalls < 2 || mock.HeartbeatCalls < 2))
+                {
+                    await Task.Delay(20);
+                }
+
+                await service.ShutdownAsync("test");
+
+                Assert.True(mock.RegisterCalls >= 2);
+                Assert.Single(capturedEvents, e => e.Type == "widget_started");
+            }
+            finally
+            {
+                DeviceTokenStorage.DeleteToken();
+                DeviceTokenStorage.CustomStoragePath = null;
+            }
+        }
+
+        [Fact]
+        public async Task RecordEvent_SupportsExtendedTypes_AutoAttachesAppVersion_AndStripsSensitiveKeys()
+        {
+            var mock = new MockCloudClient();
+            ClientEventsRequest? sent = null;
+            mock.EventsHandler = (tok, req) =>
+            {
+                sent = req;
+                return new ClientApiResponse { Success = true };
+            };
+
+            var service = new ClientPresenceService(mock);
+            var timestamp = new DateTime(2026, 12, 29, 23, 30, 0, DateTimeKind.Utc);
+            service.RecordEvent("trip_delivered", "Trip delivered: Berlin -> Prague", new Dictionary<string, object>
+            {
+                ["secret_token"] = "secret",
+                ["password"] = "pw",
+                ["deviceToken"] = "tok",
+                ["gamePath"] = @"C:\ETS2",
+                ["apiKey"] = "key123",
+                ["income"] = (ulong)12345,
+                ["fuelL"] = (decimal)42.5m,
+                ["day"] = DayOfWeek.Monday,
+                ["completedAt"] = timestamp,
+                ["empty"] = ""
+            });
+
+            await service.FlushEventsAsync("fake_token");
+
+            Assert.NotNull(sent);
+            var ev = Assert.Single(sent!.Events);
+            Assert.NotNull(ev.Metadata);
+            Assert.True(ev.Metadata!.ContainsKey("appVersion"));
+            Assert.Equal((ulong)12345, ev.Metadata["income"]);
+            Assert.Equal((decimal)42.5m, ev.Metadata["fuelL"]);
+            Assert.Equal("Monday", ev.Metadata["day"]);
+            Assert.Equal(timestamp.ToString("o"), ev.Metadata["completedAt"]);
+            Assert.False(ev.Metadata.ContainsKey("empty"));
+            Assert.False(ev.Metadata.ContainsKey("secret_token"));
+            Assert.False(ev.Metadata.ContainsKey("password"));
+            Assert.False(ev.Metadata.ContainsKey("deviceToken"));
+            Assert.False(ev.Metadata.ContainsKey("gamePath"));
+            Assert.False(ev.Metadata.ContainsKey("apiKey"));
+        }
+
+        [Fact]
+        public async Task RecordEvent_DebouncesAndBatchesWithoutExtraHeartbeats()
+        {
+            var mock = new MockCloudClient();
+            string tempTokenFile = Path.Combine(Path.GetTempPath(), $"tsw_test_token_{Guid.NewGuid():N}.dat");
+            DeviceTokenStorage.CustomStoragePath = tempTokenFile;
+
+            try
+            {
+                DeviceTokenStorage.SaveToken("test_token_batch");
+                var service = new ClientPresenceService(mock)
+                {
+                    EventFlushDebounceMs = 150
+                };
+
+                service.Start();
+
+                var sw = System.Diagnostics.Stopwatch.StartNew();
+                while (sw.ElapsedMilliseconds < 1500 && (mock.HeartbeatCalls == 0 || mock.EventsCalls == 0))
+                {
+                    await Task.Delay(20);
+                }
+
+                int eventsBefore = mock.EventsCalls;
+                int heartbeatsBefore = mock.HeartbeatCalls;
+                Assert.True(heartbeatsBefore >= 1);
+
+                service.RecordEvent("game_started", "Game started: Ets", new() { ["game"] = "ets2" });
+                service.RecordEvent("telemetry_connected", "Game telemetry connected", new() { ["game"] = "ets2" });
+                service.RecordEvent("trucksbook_connected", "TrucksBook client connected", new() { ["game"] = "ets2" });
+
+                sw.Restart();
+                while (sw.ElapsedMilliseconds < 1500 && mock.EventsCalls <= eventsBefore)
+                {
+                    await Task.Delay(20);
+                }
+                await Task.Delay(100);
+
+                await service.ShutdownAsync("test");
+
+                Assert.Equal(eventsBefore + 1, mock.EventsCalls);
+                Assert.NotNull(mock.LastEventsRequest);
+                Assert.Equal(3, mock.LastEventsRequest!.Events.Count);
+                Assert.Equal(heartbeatsBefore, mock.HeartbeatCalls);
+            }
+            finally
+            {
+                DeviceTokenStorage.DeleteToken();
+                DeviceTokenStorage.CustomStoragePath = null;
+            }
+        }
     }
 }
